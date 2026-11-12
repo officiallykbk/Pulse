@@ -9,14 +9,15 @@ import type { KVNamespaceLike } from '../../_lib/ageVerification';
 interface Env {
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
   RATE_LIMITS?: KVNamespaceLike;
 }
 
 export async function onRequestPost({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const ip = getClientIp(request);
 
-  // Rate limit: 5 sign-in attempts per 60 seconds per IP
-  const rateLimit = await checkRateLimit(`auth:sign-in:${ip}`, { maxRequests: 5, windowSeconds: 60 }, env.RATE_LIMITS);
+  // Rate limit: 15 sign-in attempts per 60 seconds per IP
+  const rateLimit = await checkRateLimit(`auth:sign-in:${ip}`, { maxRequests: 15, windowSeconds: 60 }, env.RATE_LIMITS);
   if (!rateLimit.allowed) {
     safeLog('auth:sign-in', `Rate limit exceeded for IP: ${ip}`);
     return buildRateLimitResponse(rateLimit);
@@ -47,7 +48,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
     return errorResponse('Email and password are required', 400);
   }
 
-  const result = await supabaseSignIn(supabaseUrl, anonKey, email, password);
+  const result = await supabaseSignIn(supabaseUrl, anonKey, email, password, env.SUPABASE_SERVICE_ROLE_KEY);
   if ('error' in result) {
     safeError('auth:sign-in', `Failed sign-in attempt for email: ${email}`, { error: result.error });
     return errorResponse(result.error, result.status || 401);

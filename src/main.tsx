@@ -25,7 +25,26 @@ createRoot(document.getElementById('root')!).render(
     <AppErrorBoundary>
       <SessionProvider>
         <App />
-        <Toaster position="top-center" theme="dark" richColors duration={3500} visibleToasts={1} />
+        <Toaster
+          position="top-center"
+          theme="dark"
+          duration={3200}
+          visibleToasts={2}
+          offset={16}
+          toastOptions={{
+            className: 'pulse-toast',
+            classNames: {
+              toast: 'pulse-toast',
+              title: 'pulse-toast-title',
+              description: 'pulse-toast-description',
+              icon: 'pulse-toast-icon',
+              success: 'pulse-toast-success',
+              error: 'pulse-toast-error',
+              info: 'pulse-toast-info',
+              warning: 'pulse-toast-warning',
+            },
+          }}
+        />
       </SessionProvider>
     </AppErrorBoundary>
   </StrictMode>

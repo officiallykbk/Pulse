@@ -9,14 +9,15 @@ import type { KVNamespaceLike } from '../../_lib/ageVerification';
 interface Env {
   SUPABASE_URL?: string;
   SUPABASE_ANON_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
   RATE_LIMITS?: KVNamespaceLike;
 }
 
 export async function onRequestPost({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const ip = getClientIp(request);
 
-  // Rate limit: 5 sign-up attempts per 10 minutes (600s) per IP to stop registration spam
-  const rateLimit = await checkRateLimit(`auth:sign-up:${ip}`, { maxRequests: 5, windowSeconds: 600 }, env.RATE_LIMITS);
+  // Rate limit: 15 sign-up attempts per 10 minutes (600s) per IP to stop registration spam
+  const rateLimit = await checkRateLimit(`auth:sign-up:${ip}`, { maxRequests: 15, windowSeconds: 600 }, env.RATE_LIMITS);
   if (!rateLimit.allowed) {
     safeLog('auth:sign-up', `Rate limit exceeded for IP: ${ip}`);
     return buildRateLimitResponse(rateLimit);
@@ -51,7 +52,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
     return errorResponse('Password must be at least 6 characters', 400);
   }
 
-  const result = await supabaseSignUp(supabaseUrl, anonKey, email, password);
+  const result = await supabaseSignUp(supabaseUrl, anonKey, email, password, env.SUPABASE_SERVICE_ROLE_KEY);
   if ('error' in result) {
     safeError('auth:sign-up', `Failed sign-up attempt for email: ${email}`, { error: result.error });
     return errorResponse(result.error, result.status || 400);

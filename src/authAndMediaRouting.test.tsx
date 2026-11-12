@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { matchPagesRoute } from '../vite-pages-routes';
 import { VideoCard } from '@/components/VideoCard';
+import { AuthScreen } from '@/components/AuthScreen';
 import { makeVideo } from '@/test/helpers';
 import { supabase, publicSupabase, accountSupabase } from '@/services/supabase';
+import { onRequestPost as signInHandler } from '../functions/api/auth/sign-in';
+import { onRequestPost as signUpHandler } from '../functions/api/auth/sign-up';
 
 describe('Auth, Media Cross-Origin & Local Pages Functions Routing Fixes', () => {
   beforeEach(() => {
@@ -116,6 +120,165 @@ describe('Auth, Media Cross-Origin & Local Pages Functions Routing Fixes', () =>
         params: { id: 'vid-99' },
       });
       expect(matchPagesRoute('/api/unknown/endpoint')).toBeNull();
+    });
+  });
+
+  describe('Instant No-Confirmation Sign-Up & Sign-In Recovery', () => {
+    it('auto-confirms unconfirmed account on sign-in when SUPABASE_SERVICE_ROLE_KEY is present', async () => {
+      let tokenCallCount = 0;
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+        const url = String(input);
+        if (url.includes('/auth/v1/token?grant_type=password')) {
+          tokenCallCount += 1;
+          if (tokenCallCount === 1) {
+            return new Response(JSON.stringify({ error_description: 'Email not confirmed' }), { status: 400 });
+          }
+          return new Response(
+            JSON.stringify({
+              access_token: 'confirmed-access-token',
+              refresh_token: 'confirmed-refresh-token',
+              expires_in: 3600,
+              user: { id: 'admin-user-1', email: 'me@admin.com' },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/auth/v1/admin/users?page=1')) {
+          return new Response(
+            JSON.stringify({
+              users: [{ id: 'admin-user-1', email: 'me@admin.com', email_confirmed_at: null }],
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/auth/v1/admin/users/admin-user-1') && init?.method === 'PUT') {
+          return new Response(
+            JSON.stringify({ id: 'admin-user-1', email: 'me@admin.com', email_confirmed_at: new Date().toISOString() }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/rest/v1/subscriptions')) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response('Not found', { status: 404 });
+      });
+
+      const req = new Request('http://localhost:5173/api/auth/sign-in', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost:5173',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: 'me@admin.com', password: 'password123' }),
+      });
+
+      const res = await signInHandler({
+        request: req,
+        env: {
+          SUPABASE_URL: 'https://test-project.supabase.co',
+          SUPABASE_ANON_KEY: 'test-anon-key',
+          SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+        },
+      });
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { user: { id: string; email: string }; tier: string };
+      expect(body.user).toEqual({ id: 'admin-user-1', email: 'me@admin.com' });
+      expect(tokenCallCount).toBe(2);
+    });
+
+    it('auto-confirms and signs in immediately on sign-up even when /auth/v1/signup returns unconfirmed user or rate-limit', async () => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input);
+        if (url.includes('/auth/v1/signup')) {
+          return new Response(
+            JSON.stringify({ msg: 'For security purposes, you can only request this after 54 seconds.' }),
+            { status: 429 }
+          );
+        }
+        if (url.includes('/auth/v1/admin/users')) {
+          return new Response(
+            JSON.stringify({ id: 'admin-user-1', email: 'me@admin.com', email_confirmed_at: new Date().toISOString() }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/auth/v1/token?grant_type=password')) {
+          return new Response(
+            JSON.stringify({
+              access_token: 'signup-access-token',
+              refresh_token: 'signup-refresh-token',
+              expires_in: 3600,
+              user: { id: 'admin-user-1', email: 'me@admin.com' },
+            }),
+            { status: 200 }
+          );
+        }
+        if (url.includes('/rest/v1/subscriptions')) {
+          return new Response(JSON.stringify([]), { status: 200 });
+        }
+        return new Response('Not found', { status: 404 });
+      });
+
+      const req = new Request('http://localhost:5173/api/auth/sign-up', {
+        method: 'POST',
+        headers: {
+          origin: 'http://localhost:5173',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email: 'me@admin.com', password: 'password123' }),
+      });
+
+      const res = await signUpHandler({
+        request: req,
+        env: {
+          SUPABASE_URL: 'https://test-project.supabase.co',
+          SUPABASE_ANON_KEY: 'test-anon-key',
+          SUPABASE_SERVICE_ROLE_KEY: 'test-service-role-key',
+        },
+      });
+
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { user: { id: string; email: string }; csrfToken: string };
+      expect(body.user).toEqual({ id: 'admin-user-1', email: 'me@admin.com' });
+      expect(body.csrfToken).toBeTruthy();
+    });
+  });
+
+  describe('AuthScreen toast notifications', () => {
+    it('triggers toast.success on account creation and toast.error on auth failure', async () => {
+      const successSpy = vi.spyOn(toast, 'success');
+      const errorSpy = vi.spyOn(toast, 'error');
+      const onClose = vi.fn();
+      const onSignIn = vi.fn().mockResolvedValue({ error: null });
+      const onSignUp = vi
+        .fn()
+        .mockResolvedValueOnce({ error: 'An account with this email already exists. Please sign in.' })
+        .mockResolvedValueOnce({ error: null });
+
+      render(<AuthScreen open={true} onClose={onClose} onSignIn={onSignIn} onSignUp={onSignUp} />);
+
+      fireEvent.change(screen.getByPlaceholderText('you@example.com'), {
+        target: { value: 'me@admin.com' },
+      });
+      fireEvent.change(screen.getByPlaceholderText('Min 6 characters'), {
+        target: { value: 'password123' },
+      });
+
+      // First submit (sign-up fails because account exists -> shows toast.error & switches to Sign In mode)
+      fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+
+      await waitFor(() => {
+        expect(errorSpy).toHaveBeenCalledWith('An account with this email already exists. Please sign in.');
+      });
+      expect(screen.getByRole('button', { name: 'Sign In' })).toBeInTheDocument();
+
+      // Second submit (now in Sign In mode -> succeeds & shows toast.success)
+      fireEvent.click(screen.getByRole('button', { name: 'Sign In' }));
+
+      await waitFor(() => {
+        expect(successSpy).toHaveBeenCalledWith('Welcome back to Pulse');
+      });
+      expect(onClose).toHaveBeenCalled();
     });
   });
 });

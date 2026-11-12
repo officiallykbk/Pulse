@@ -74,6 +74,11 @@ function App() {
     loadVideos(true);
   }, [loadVideos]);
 
+  const handleSignOut = useCallback(async () => {
+    await signOut();
+    toast('Signed out of Pulse');
+  }, [signOut]);
+
   const handlePlayVideo = useCallback((video: Video) => {
     injectVideo(video);
     setSelectedVideoId(video.id);
@@ -155,7 +160,7 @@ function App() {
           loadingVideos={userVideosLoading}
           onUpgrade={handleUpgradeClick}
           onSignIn={() => setAuthOpen(true)}
-          onSignOut={signOut}
+          onSignOut={handleSignOut}
           onOpenSettings={() => setView('settings')}
           onOpenEditProfile={() => setView('editProfile')}
           refreshKey={profileRefreshKey}
@@ -168,7 +173,7 @@ function App() {
           tier={tier}
           onBack={() => setView('profile')}
           onRequireAuth={() => setAuthOpen(true)}
-          onSignOut={signOut}
+          onSignOut={handleSignOut}
           onOpenAdmin={() => setView('admin')}
           onOpenTerms={() => setView('terms')}
           onOpenPrivacy={() => setView('privacy')}

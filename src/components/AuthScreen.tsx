@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { X, Mail, Lock } from 'lucide-react';
+import { toast } from 'sonner';
 import { trackFunnelEvent } from '@/lib/funnelTelemetry';
 
 interface AuthScreenProps {
@@ -30,9 +31,16 @@ export function AuthScreen({ open, onClose, onSignIn, onSignUp }: AuthScreenProp
     setLoading(false);
     if (err) {
       setError(err);
+      toast.error(err);
+      if (mode === 'signup' && /already exists|already registered/i.test(err)) {
+        setMode('signin');
+      }
     } else {
       if (mode === 'signup') {
         trackFunnelEvent('signup_completed');
+        toast.success('Account ready — welcome to Pulse');
+      } else {
+        toast.success('Welcome back to Pulse');
       }
       onClose();
     }
