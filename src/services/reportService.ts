@@ -1,14 +1,21 @@
 /**
- * Content & Comment Safety Reporting Client Service.
+ * Shared Trust & Safety reporting module.
  *
- * Dispatches safety reports to the first-party /api/reports/submit endpoint,
- * enabling both registered users and anonymous guests to report harmful content.
+ * Every reportable surface submits a typed target through the same-origin
+ * endpoint. Production reporting deliberately has no direct database fallback:
+ * validation, idempotency, prioritization, and case aggregation must remain
+ * consistent for guests and signed-in users.
  */
 
-import { supabase } from '@/services/supabase';
 import { trackFunnelEvent } from '@/lib/funnelTelemetry';
+import { APP_IDENTITY } from '@/config/appIdentity';
+import {
+  normalizeSafetyCategory,
+  type SafetyReportInput,
+  type SafetyReportReceipt,
+} from '@/types/safety';
 
-export interface ReportPayload {
+export interface LegacyReportPayload {
   videoId?: string | null;
   reportedUserId?: string | null;
   commentId?: string | null;
@@ -16,84 +23,166 @@ export interface ReportPayload {
   details?: string | null;
 }
 
-export interface ReportResult {
-  success: boolean;
-  message?: string;
-  reportId?: string;
-  error?: string;
+export type ReportPayload = SafetyReportInput | LegacyReportPayload;
+export type ReportResult = SafetyReportReceipt;
+
+export interface LocalSafetyReceipt {
+  reference: string;
+  targetType: SafetyReportInput['target']['type'];
+  category: SafetyReportInput['category'];
+  submittedAt: string;
+}
+
+export function getLocalSafetyReceipts(): LocalSafetyReceipt[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(APP_IDENTITY.storageKeys.safetyReceipts) || '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((item): item is LocalSafetyReceipt => Boolean(
+      item
+      && typeof item.reference === 'string'
+      && typeof item.targetType === 'string'
+      && typeof item.category === 'string'
+      && typeof item.submittedAt === 'string'
+    )).slice(0, 20);
+  } catch {
+    return [];
+  }
+}
+
+function rememberReceipt(input: SafetyReportInput, reference?: string): void {
+  if (!reference || typeof localStorage === 'undefined') return;
+  try {
+    const receipts = getLocalSafetyReceipts().filter((item) => item.reference !== reference);
+    receipts.unshift({
+      reference,
+      targetType: input.target.type,
+      category: input.category,
+      submittedAt: new Date().toISOString(),
+    });
+    localStorage.setItem(APP_IDENTITY.storageKeys.safetyReceipts, JSON.stringify(receipts.slice(0, 20)));
+  } catch {
+    // Reporting succeeded even when local receipt persistence is unavailable.
+  }
+}
+
+function createRequestId(): string {
+  return globalThis.crypto?.randomUUID?.()
+    ?? `report-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function isTypedPayload(payload: ReportPayload): payload is SafetyReportInput {
+  return 'target' in payload && Boolean(payload.target?.type && payload.target?.id);
+}
+
+function normalizePayload(payload: ReportPayload): SafetyReportInput {
+  if (isTypedPayload(payload)) {
+    return {
+      ...payload,
+      category: normalizeSafetyCategory(payload.category),
+      requestId: payload.requestId || createRequestId(),
+    };
+  }
+
+  const category = normalizeSafetyCategory(payload.reason);
+  if (payload.commentId) {
+    return {
+      target: {
+        type: 'comment',
+        id: payload.commentId,
+        ownerId: payload.reportedUserId,
+        parentId: payload.videoId,
+      },
+      category,
+      source: 'comment_menu',
+      details: payload.details,
+      requestId: createRequestId(),
+    };
+  }
+  if (payload.videoId) {
+    return {
+      target: { type: 'video', id: payload.videoId, ownerId: payload.reportedUserId },
+      category,
+      source: 'video_options',
+      details: payload.details,
+      requestId: createRequestId(),
+    };
+  }
+  if (payload.reportedUserId) {
+    return {
+      target: { type: 'profile', id: payload.reportedUserId },
+      category,
+      source: 'profile_menu',
+      details: payload.details,
+      requestId: createRequestId(),
+    };
+  }
+
+  throw new Error('A report target is required.');
 }
 
 export async function submitReport(payload: ReportPayload): Promise<ReportResult> {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://pulse.app';
+  let input: SafetyReportInput;
+
+  try {
+    input = normalizePayload(payload);
+  } catch (error) {
+    return {
+      success: false,
+      error: error instanceof Error ? error.message : 'A report target is required.',
+    };
+  }
 
   try {
     const res = await fetch('/api/reports/submit', {
       method: 'POST',
+      credentials: 'same-origin',
       headers: {
         'Content-Type': 'application/json',
         Origin: origin,
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(input),
     });
 
-    if (res.ok) {
-      const data = (await res.json().catch(() => ({}))) as {
-        success?: boolean;
-        reportId?: string;
-        message?: string;
-      };
-      trackFunnelEvent('report_submitted', { target: payload.videoId ? 'video' : 'user' });
-      return {
-        success: true,
-        reportId: data.reportId,
-        message: data.message || 'Report submitted. Thank you.',
-      };
-    }
+    const data = (await res.json().catch(() => ({}))) as {
+      success?: boolean;
+      reportId?: string;
+      reference?: string;
+      message?: string;
+      error?: string;
+    };
 
-    const errData = (await res.json().catch(() => ({}))) as { error?: string };
-    // If the server returns a specific error (e.g. rate limit), return it
-    if (res.status === 429) {
+    if (!res.ok) {
       return {
         success: false,
-        error: errData.error || 'Too many reports submitted. Please try again later.',
+        error: data.error || (res.status === 429
+          ? 'Too many reports submitted. Please try again later.'
+          : 'Could not send that report. Please try again.'),
       };
     }
 
-    // For other non-OK statuses, attempt fallback to direct client if running in test mock env
-    throw new Error(errData.error || `Server responded with status ${res.status}`);
+    trackFunnelEvent('report_submitted', {
+      target: input.target.type,
+      category: input.category,
+    });
+
+    rememberReceipt(input, data.reference || data.reportId);
+
+    return {
+      success: true,
+      reportId: data.reportId,
+      reference: data.reference,
+      message: data.message || 'Report received. We will review it against our safety rules.',
+    };
   } catch {
-    // Fallback adapter for direct Supabase environments and unit tests
-    try {
-      let details = payload.details || null;
-      if (payload.commentId && (!details || !details.includes(payload.commentId))) {
-        details = details ? `${details} (Comment ID: ${payload.commentId})` : `Comment ID: ${payload.commentId}`;
-      }
-
-      const res = await supabase
-        .from('reports')
-        .insert({
-          video_id: payload.videoId || null,
-          reported_user_id: payload.reportedUserId || null,
-          reason: payload.reason,
-          details,
-        });
-
-      if (!res.error) {
-        return {
-          success: true,
-          reportId: (res.data as Array<{ id?: string }> | null)?.[0]?.id,
-          message: 'Report submitted. Thank you.',
-        };
-      }
-      return {
-        success: false,
-        error: res.error.message || 'Failed to submit report.',
-      };
-    } catch {
-      return {
-        success: false,
-        error: "Eish, that didn't go through. Try again?",
-      };
-    }
+    return {
+      success: false,
+      error: "Eish, that didn't go through. Check your connection and try again.",
+    };
   }
 }
+
+export const safetyReporting = {
+  submit: submitReport,
+};

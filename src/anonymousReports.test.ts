@@ -54,8 +54,9 @@ describe('Phase 2: Anonymous Content & Comment Safety Reporting', () => {
       let capturedBody: Array<Record<string, unknown>> = [];
       vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
         if (url.toString().includes('/rest/v1/reports')) {
+          if (init?.method !== 'POST') return new Response(JSON.stringify([]), { status: 200 });
           capturedBody = JSON.parse(init?.body as string) as Array<Record<string, unknown>>;
-          return new Response(JSON.stringify([{ id: 'rep-anon-1' }]), { status: 201 });
+          return new Response(JSON.stringify([{ id: 'rep-anon-1', public_reference: 'PS-ANON000001' }]), { status: 201 });
         }
         return new Response('Not found', { status: 404 });
       });
@@ -83,14 +84,18 @@ describe('Phase 2: Anonymous Content & Comment Safety Reporting', () => {
       // Verify payload passed to Supabase
       expect(capturedBody).toBeInstanceOf(Array);
       expect(capturedBody[0]?.video_id).toBe('vid-target-1');
+      expect(capturedBody[0]?.target_type).toBe('video');
+      expect(capturedBody[0]?.target_id).toBe('vid-target-1');
+      expect(capturedBody[0]?.category_code).toBe('other');
       expect(capturedBody[0]?.is_anonymous).toBe(true);
       expect(capturedBody[0]?.reporter_id).toBeNull();
       expect(capturedBody[0]?.status).toBe('open');
     });
 
     it('enforces IP rate-limiting for anonymous guests (5 reports per 10m)', async () => {
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
         if (url.toString().includes('/rest/v1/reports')) {
+          if (init?.method !== 'POST') return new Response(JSON.stringify([]), { status: 200 });
           return new Response(JSON.stringify([{ id: 'rep-id' }]), { status: 201 });
         }
         return new Response('Not found', { status: 404 });
@@ -119,10 +124,11 @@ describe('Phase 2: Anonymous Content & Comment Safety Reporting', () => {
       expect(blockedRes.headers.get('Retry-After')).toBeDefined();
     });
 
-    it('suppresses duplicate anonymous reports for the same target from the same IP within 24h', async () => {
+    it('records repeated target reports so the database can aggregate them into one case', async () => {
       let insertCount = 0;
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
         if (url.toString().includes('/rest/v1/reports')) {
+          if (init?.method !== 'POST') return new Response(JSON.stringify([]), { status: 200 });
           insertCount++;
           return new Response(JSON.stringify([{ id: 'rep-dup-1' }]), { status: 201 });
         }
@@ -144,7 +150,8 @@ describe('Phase 2: Anonymous Content & Comment Safety Reporting', () => {
       expect(res1.status).toBe(201);
       expect(insertCount).toBe(1);
 
-      // Second report from same IP for same target: duplicate suppressed, returns 200 without second DB insert
+      // A second submission remains a separate report/evidence item. The database trigger
+      // links both rows to the same safety case.
       const req2 = new Request('https://pulse.app/api/reports/submit', {
         method: 'POST',
         headers: {
@@ -156,11 +163,10 @@ describe('Phase 2: Anonymous Content & Comment Safety Reporting', () => {
       });
 
       const res2 = await handleReportSubmit({ request: req2, env });
-      expect(res2.status).toBe(200);
+      expect(res2.status).toBe(201);
       const json2 = await res2.json();
       expect(json2.success).toBe(true);
-      expect(json2.message).toContain('already received');
-      expect(insertCount).toBe(1); // No duplicate DB row
+      expect(insertCount).toBe(2);
     });
   });
 
