@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
+import { modalNavigation } from '@/lib/modalNavigation';
 
 class LocalStorageMock implements Storage {
   private store: Record<string, string> = {};
@@ -36,8 +37,12 @@ Object.defineProperty(window, 'localStorage', {
   configurable: true,
 });
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
+  vi.useRealTimers();
+  // Unmount cleanup removes history entries asynchronously, just like native Back.
+  await Promise.resolve();
+  while (modalNavigation.isOpen()) await modalNavigation.closeTop();
   vi.restoreAllMocks();
   localStorage.clear();
   if (typeof window !== 'undefined' && window.HTMLMediaElement) {

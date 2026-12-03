@@ -1,17 +1,23 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef, type SetStateAction } from 'react';
 import { supabase } from '@/services/supabase';
 
-export function useLikes(videoId: string, initialLikeCount: number = 0) {
-  const [liked, setLiked] = useState(false);
+export function useLikes(videoId: string, initialLikeCount: number = 0, authKey?: string) {
+  const [liked, setLikedState] = useState(false);
+  const mutationVersion = useRef(0);
+  const setLiked = useCallback((value: SetStateAction<boolean>) => {
+    mutationVersion.current += 1;
+    setLikedState(value);
+  }, []);
   const [likeCount, setLikeCount] = useState(initialLikeCount);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
+    const version = mutationVersion.current;
 
     (async () => {
       const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
+      if (!user) { if (!cancelled && version === mutationVersion.current) setLikedState(false); return; }
 
       const { data } = await supabase
         .from('likes')
@@ -20,15 +26,15 @@ export function useLikes(videoId: string, initialLikeCount: number = 0) {
         .eq('user_id', user.id)
         .maybeSingle();
 
-      if (!cancelled) {
-        setLiked(!!data);
+      if (!cancelled && version === mutationVersion.current) {
+        setLikedState(!!data);
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [videoId]);
+  }, [videoId, authKey]);
 
   const toggleLike = useCallback(async () => {
     if (loading) return;
@@ -63,7 +69,7 @@ export function useLikes(videoId: string, initialLikeCount: number = 0) {
       setLoading(false);
       return { error: error?.message ?? null };
     }
-  }, [videoId, liked, loading]);
+  }, [videoId, liked, loading, setLiked]);
 
   return { liked, likeCount, loading, toggleLike, setLiked, setLikeCount };
 }

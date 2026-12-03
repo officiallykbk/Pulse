@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '@/services/supabase';
 import { anonymousState } from '@/lib/anonymousState';
+import { resetFeedSessionId } from '@/services/feedRanker';
 import type { Video } from '@/types';
 
 export interface WatchHistoryItem {
@@ -12,7 +13,7 @@ export interface WatchHistoryItem {
 
 const VIDEO_SELECT = 'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at';
 
-export function useWatchHistory(userId: string | null) {
+export function useWatchHistory(userId: string | null, active = true) {
   const [history, setHistory] = useState<WatchHistoryItem[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -32,8 +33,8 @@ export function useWatchHistory(userId: string | null) {
           .select(VIDEO_SELECT)
           .in('id', ids)
           .eq('is_active', true)
-          .in('status', ['published', 'ready'])
-          .eq('visibility', 'public');
+          .eq('status', 'published')
+          .in('visibility', ['public', 'age_restricted']);
 
         const videoMap = new Map((videos ?? []).map((video) => [video.id, video as Video]));
         setHistory(
@@ -77,8 +78,8 @@ export function useWatchHistory(userId: string | null) {
         .select(VIDEO_SELECT)
         .in('id', ids)
         .eq('is_active', true)
-        .in('status', ['published', 'ready'])
-        .eq('visibility', 'public');
+        .eq('status', 'published')
+        .in('visibility', ['public', 'age_restricted']);
       const videoMap = new Map((videos ?? []).map((video) => [video.id, video]));
       setHistory(
         rows.flatMap((row) => {
@@ -103,6 +104,7 @@ export function useWatchHistory(userId: string | null) {
   }, [userId]);
 
   const clearHistory = useCallback(async () => {
+    resetFeedSessionId(Boolean(userId));
     if (!userId) {
       anonymousState.clearHistory();
       setHistory([]);
@@ -114,13 +116,14 @@ export function useWatchHistory(userId: string | null) {
   }, [userId]);
 
   useEffect(() => {
+    if (!active) return;
     void refresh();
     if (!userId) {
       return anonymousState.subscribe(() => {
         void refresh();
       });
     }
-  }, [refresh, userId]);
+  }, [refresh, userId, active]);
 
   return { history, loading, refresh, clearHistory };
 }

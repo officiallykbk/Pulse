@@ -40,6 +40,13 @@ export interface Video {
   comment_count: number;
   share_count: number;
   created_at: string;
+  quality_score?: number;
+  trending_score?: number;
+  feed_bucket?: string;
+  weights_version?: number;
+  served_id?: string | null;
+  position?: number;
+  position_randomised?: number;
 }
 
 export interface Like {
@@ -53,6 +60,7 @@ export interface Comment {
   id: string;
   video_id: string;
   user_id: string;
+  parent_id?: string | null;
   text: string;
   created_at: string;
 }

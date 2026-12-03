@@ -103,6 +103,14 @@ describe('Auth, Media Cross-Origin & Local Pages Functions Routing Fixes', () =>
         modulePath: './functions/api/auth/sign-in.ts',
         params: {},
       });
+      expect(matchPagesRoute('/api/feed')).toEqual({
+        modulePath: './functions/api/feed/index.ts',
+        params: {},
+      });
+      expect(matchPagesRoute('/api/feed/outcome')).toEqual({
+        modulePath: './functions/api/feed/outcome.ts',
+        params: {},
+      });
       expect(matchPagesRoute('/api/telemetry/event')).toEqual({
         modulePath: './functions/api/telemetry/event.ts',
         params: {},
@@ -245,6 +253,20 @@ describe('Auth, Media Cross-Origin & Local Pages Functions Routing Fixes', () =>
   });
 
   describe('AuthScreen toast notifications', () => {
+    it('keeps sign-in open and does not continue an action while email confirmation is pending', async () => {
+      const onClose = vi.fn();
+      const onAuthenticated = vi.fn();
+      render(<AuthScreen open onClose={onClose} onAuthenticated={onAuthenticated}
+        onSignIn={vi.fn()} onSignUp={vi.fn().mockResolvedValue({ error: null, authenticated: false })} />);
+      fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'pending@example.test' } });
+      fireEvent.change(screen.getByPlaceholderText('Min 6 characters'), { target: { value: 'password123' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+      expect(await screen.findByText('Check your email to confirm your account, then sign in to continue.')).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Sign In' })).toBeVisible();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(onAuthenticated).not.toHaveBeenCalled();
+    });
+
     it('triggers toast.success on account creation and toast.error on auth failure', async () => {
       const successSpy = vi.spyOn(toast, 'success');
       const errorSpy = vi.spyOn(toast, 'error');

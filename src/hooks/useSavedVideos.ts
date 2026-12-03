@@ -5,7 +5,7 @@ import type { Video } from '@/types';
 
 const VIDEO_SELECT = 'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at';
 
-export function useSavedVideos(userId: string | null) {
+export function useSavedVideos(userId: string | null, active = true) {
   const [savedVideos, setSavedVideos] = useState<Video[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -24,8 +24,8 @@ export function useSavedVideos(userId: string | null) {
           .select(VIDEO_SELECT)
           .in('id', localIds)
           .eq('is_active', true)
-          .in('status', ['published', 'ready'])
-          .eq('visibility', 'public');
+          .eq('status', 'published')
+          .in('visibility', ['public', 'age_restricted']);
 
         const videosById = new Map<string, Video>((videos ?? []).map((video) => [video.id, video as Video]));
         setSavedVideos(localIds.flatMap((id) => {
@@ -60,8 +60,8 @@ export function useSavedVideos(userId: string | null) {
         .select(VIDEO_SELECT)
         .in('id', ids)
         .eq('is_active', true)
-        .in('status', ['published', 'ready'])
-        .eq('visibility', 'public');
+        .eq('status', 'published')
+        .in('visibility', ['public', 'age_restricted']);
       const videosById = new Map<string, Video>((videos ?? []).map((video) => [video.id, video as Video]));
       setSavedVideos(ids.flatMap((id) => {
         const video = videosById.get(id);
@@ -75,13 +75,14 @@ export function useSavedVideos(userId: string | null) {
   }, [userId]);
 
   useEffect(() => {
+    if (!active) return;
     void refresh();
     if (!userId) {
       return anonymousState.subscribe(() => {
         void refresh();
       });
     }
-  }, [refresh, userId]);
+  }, [refresh, userId, active]);
 
   return { savedVideos, loading, refresh };
 }

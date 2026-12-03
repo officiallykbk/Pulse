@@ -1,7 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { VideoFeed } from '@/components/VideoFeed';
-import { BottomNav, type View } from '@/components/BottomNav';
+import { BottomNav } from '@/components/BottomNav';
 import { ProfileScreen } from '@/components/ProfileScreen';
+import { CreatorChannelScreen, type CreatorPreview } from '@/components/CreatorChannelScreen';
 import { UploadScreen } from '@/components/UploadScreen';
 import { SearchScreen } from '@/components/SearchScreen';
 import { SettingsScreen } from '@/components/SettingsScreen';
@@ -10,6 +11,7 @@ import { EditProfileScreen } from '@/components/EditProfileScreen';
 import { AdminDashboard } from '@/components/AdminDashboard';
 import { TermsScreen } from '@/components/TermsScreen';
 import { PrivacyScreen } from '@/components/PrivacyScreen';
+import { SafetyCenterScreen } from '@/components/SafetyCenterScreen';
 import { MandatoryAgeGate } from '@/components/MandatoryAgeGate';
 import { Upload as UploadIcon, LogIn } from 'lucide-react';
 import { AuthScreen } from '@/components/AuthScreen';
@@ -18,30 +20,37 @@ import { SideRail } from '@/components/SideRail';
 import { useAuth } from '@/hooks/useAuth';
 import { useVideos } from '@/hooks/useVideos';
 import { useUserVideos } from '@/hooks/useUserVideos';
+import { useNavigation, backLabel, type MainView } from '@/hooks/useNavigation';
 import { dailyActivity } from '@/lib/dailyActivity';
 import { trackGuestSessionStartOnce } from '@/lib/funnelTelemetry';
+import { ageVerificationService } from '@/services/ageVerification';
 import type { Video } from '@/types';
 import { APP_IDENTITY } from '@/config/appIdentity';
 import { toast } from 'sonner';
+import { authReasons, type AuthRequest } from '@/lib/authIntent';
 
 function App() {
   const { user, tier, loading, signIn, signUp, signOut } = useAuth();
-  const { videos, initialLoading, loadingMore, hasMore, loadVideos, loadVideoById, injectVideo } = useVideos();
-  const { uploaded, liked: likedVideos, loading: userVideosLoading } = useUserVideos(user?.id ?? null);
-  const [view, setView] = useState<View>('home');
+  const { videos, initialLoading, loadingMore, hasMore, loadVideos, loadVideoById, recordFeedSignal } = useVideos();
+  const { uploaded, liked: likedVideos, loading: userVideosLoading, refresh: refreshUserVideos } = useUserVideos(user?.id ?? null);
+  const { entries, current, parent, push, back, selectTab, rememberVideo } = useNavigation();
+  const view = current.view;
   const [authOpen, setAuthOpen] = useState(false);
+  const [authRequest, setAuthRequest] = useState<AuthRequest & { visitKey: string }>();
+  const [latestUpload, setLatestUpload] = useState<Video | null>(null);
+  const currentKey = useRef(current.key);
+  currentKey.current = current.key;
+  const authReady = useRef(!loading);
+  if (!loading) authReady.current = true;
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
   const [adLocked, setAdLocked] = useState(false);
   const [feedReady, setFeedReady] = useState(false);
-  const [selectedVideoId, setSelectedVideoId] = useState<string | null>(() =>
-    typeof window !== 'undefined'
-      ? new URLSearchParams(window.location.search).get('v') ?? window.location.pathname.match(/^\/watch\/([0-9a-f-]+)\/?$/i)?.[1] ?? null
-      : null
-  );
+  const [resolvedVideoId, setResolvedVideoId] = useState<string | null>(null);
+  const selectedVideoId = current.videoId;
 
   useEffect(() => {
-    if (view === 'home') {
+    if (view === 'home' || view === 'watch') {
       dailyActivity.markActive();
       if (tier === 'anonymous') {
         trackGuestSessionStartOnce();
@@ -54,8 +63,27 @@ function App() {
   }, [loadVideos]);
 
   useEffect(() => {
-    if (feedReady && selectedVideoId) void loadVideoById(selectedVideoId);
-  }, [feedReady, selectedVideoId, loadVideoById]);
+    if (!feedReady || !selectedVideoId || (current.view === 'watch' && current.playlist?.length)) return;
+    let active = true;
+    void loadVideoById(selectedVideoId).finally(() => {
+      if (active) setResolvedVideoId(selectedVideoId);
+    });
+    return () => { active = false; };
+  }, [feedReady, selectedVideoId, current, loadVideoById]);
+
+  useEffect(() => { setAdLocked(false); }, [current.key]);
+  useEffect(() => {
+    if (latestUpload && (latestUpload.uploader_id !== user?.id || uploaded.some((video) => video.id === latestUpload.id))) setLatestUpload(null);
+  }, [uploaded, latestUpload, user?.id]);
+  useEffect(() => { setAuthOpen(false); setAuthRequest(undefined); }, [current.key]);
+  useEffect(() => {
+    if (view === 'profile' && user) void refreshUserVideos();
+  }, [view, user, refreshUserVideos]);
+
+  const requireAuth = useCallback((request: AuthRequest = { reason: 'sign-in' }) => {
+    setAuthRequest({ ...request, visitKey: currentKey.current });
+    setAuthOpen(true);
+  }, []);
 
   const handleLoadMore = useCallback(() => {
     loadVideos(false);
@@ -63,29 +91,38 @@ function App() {
 
   const handleUpgradeClick = useCallback(() => {
     if (tier === 'anonymous') {
-      setAuthOpen(true);
+      requireAuth({ reason: 'upgrade', resume: () => setUpgradeOpen(true) });
     } else {
       setUpgradeOpen(true);
     }
-  }, [tier]);
+  }, [tier, requireAuth]);
 
-  const handleUploadSuccess = useCallback(() => {
-    setView('home');
-    loadVideos(true);
-  }, [loadVideos]);
+  const handleUploadSuccess = useCallback((video: Video) => {
+    setLatestUpload(video);
+    setProfileRefreshKey((key) => key + 1);
+    selectTab('profile');
+    toast.success('Upload received. Track its progress in My Videos.');
+  }, [selectTab]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
     toast('Signed out of Pulse');
   }, [signOut]);
 
-  const handlePlayVideo = useCallback((video: Video) => {
-    injectVideo(video);
-    setSelectedVideoId(video.id);
-    setView('home');
-  }, [injectVideo]);
+  const handlePlayVideo = useCallback((video: Video, playlist: Video[] = [video]) => {
+    push({ view: 'watch', videoId: video.id, playlist });
+  }, [push]);
 
-  if (loading || initialLoading) {
+  const handleOpenChannel = useCallback((creator: CreatorPreview) => {
+    if (parent?.view === 'channel' && parent.creator.id === creator.id) back();
+    else push({ view: 'channel', creator });
+  }, [parent, back, push]);
+
+  const handleSelectTab = (tab: MainView) => {
+    if (!adLocked) selectTab(tab);
+  };
+
+  if ((loading && !authReady.current) || initialLoading) {
     return (
       <div role="status" aria-label="Loading Pulse" className="flex min-h-screen flex-col items-center justify-center gap-3 bg-black">
         <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-accent shadow-[0_0_30px_rgba(0,230,118,0.18)] animate-pulse-mark">
@@ -99,126 +136,158 @@ function App() {
   return (
     <div className="device-shell fixed inset-0 bg-black text-white">
       <SideRail
-        activeView={view === 'search' ? 'home' : view}
-        onChange={(v) => {
-          if (!adLocked) setView(v);
-        }}
+        activeView={current.mainView}
+        onChange={handleSelectTab}
         disabled={adLocked}
       />
 
       <div className="device-column relative flex-1 bg-black">
-      {view === 'home' && (
-        <VideoFeed
-          videos={videos}
-          tier={tier}
-          hasMore={hasMore}
-          loadingMore={loadingMore}
-          onLoadMore={handleLoadMore}
-          onUpgrade={handleUpgradeClick}
-          onRequireAuth={() => setAuthOpen(true)}
-          onSearch={() => setView('search')}
-          onAdLockChange={setAdLocked}
-          initialVideoId={selectedVideoId}
-          shareOrigin={import.meta.env.VITE_PUBLIC_APP_URL || window.location.origin}
-        />
-      )}
+        {/* Keep list screens mounted while exploring their children, preserving query, tab and scroll.
+            Only the active video viewer is mounted, so hidden screens cannot keep players alive. */}
+        {entries.map((visit) => (
+          <div key={visit.key} hidden={visit.key !== current.key} className="h-full">
+            {visit.key === current.key && (visit.view === 'home' || visit.view === 'watch') && (
+              <VideoFeed
+                videos={visit.view === 'watch' ? visit.playlist ?? videos.filter((video) => video.id === visit.videoId) : videos}
+                tier={tier}
+                hasMore={visit.view === 'home' && hasMore}
+                loadingMore={visit.view === 'home' && loadingMore}
+                loadingVideo={visit.view === 'watch' && resolvedVideoId !== visit.videoId}
+                onLoadMore={handleLoadMore}
+                onUpgrade={handleUpgradeClick}
+                onRequireAuth={requireAuth}
+                onSearch={() => push({ view: 'search' })}
+                onBack={visit.view === 'watch' ? back : undefined}
+                backLabel={backLabel(parent)}
+                onOpenChannel={handleOpenChannel}
+                onAdLockChange={setAdLocked}
+                onFeedSignal={visit.view === 'home' ? recordFeedSignal : (video, signal) => recordFeedSignal(video, signal)}
+                initialVideoId={visit.view === 'home' && resolvedVideoId === visit.videoId && !videos.some((video) => video.id === visit.videoId) ? undefined : visit.videoId}
+                onActiveVideoChange={rememberVideo}
+                shareOrigin={import.meta.env.VITE_PUBLIC_APP_URL || window.location.origin}
+              />
+            )}
 
-      {view === 'search' && (
-        <SearchScreen
-          onBack={() => setView('home')}
-          onPlayVideo={handlePlayVideo}
-        />
-      )}
+            {visit.view === 'channel' && (
+              <CreatorChannelScreen
+                creator={visit.creator}
+                currentUserId={user?.id ?? null}
+                tier={tier}
+                feedVideos={videos}
+                onBack={back}
+                onPlayVideo={handlePlayVideo}
+                onRequireAuth={requireAuth}
+                onOpenOwnProfile={() => selectTab('profile')}
+              />
+            )}
 
-      {view === 'upload' && user && <UploadScreen onUploaded={handleUploadSuccess} />}
+            {visit.view === 'search' && (
+              <SearchScreen
+                onBack={back}
+                onPlayVideo={handlePlayVideo}
+              />
+            )}
 
-      {view === 'upload' && !user && (
-        <div className="flex min-h-full flex-col items-center justify-center bg-black px-6 pb-24">
-          <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-surface-raised">
-            <UploadIcon className="h-8 w-8 text-white/40" />
+            {visit.view === 'upload' && user && <UploadScreen onUploaded={handleUploadSuccess} />}
+
+            {visit.view === 'upload' && !user && (
+              <div className="flex h-full overflow-y-auto overscroll-y-contain flex-col items-center justify-center bg-black px-6 pb-24">
+                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-surface-raised">
+                  <UploadIcon className="h-8 w-8 text-white/40" />
+                </div>
+                <h2 className="mb-2 text-lg font-semibold text-white">Sign in to upload</h2>
+                <p className="mb-6 text-center text-sm text-white/50">
+                  Create an account or sign in to share your videos with Ghana
+                </p>
+                <button
+                  onClick={() => requireAuth({ reason: 'upload' })}
+                  className="flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-semibold text-white transition-colors active:bg-accent-hover"
+                >
+                  <LogIn className="h-5 w-5" />
+                  Sign In
+                </button>
+              </div>
+            )}
+
+            {visit.view === 'profile' && (
+              <ProfileScreen
+                key={user?.id ?? 'guest'}
+                active={visit.key === current.key}
+                email={user?.email ?? null}
+                tier={tier}
+                uploadedVideos={latestUpload && latestUpload.uploader_id === user?.id && !uploaded.some((video) => video.id === latestUpload.id) ? [latestUpload, ...uploaded] : uploaded}
+                uploadedVideoId={latestUpload?.uploader_id === user?.id ? latestUpload?.id : undefined}
+                onRefreshVideos={refreshUserVideos}
+                likedVideos={likedVideos}
+                loadingVideos={userVideosLoading}
+                onUpgrade={handleUpgradeClick}
+                onSignIn={() => requireAuth()}
+                onSignOut={handleSignOut}
+                onOpenSettings={() => push({ view: 'settings' })}
+                onOpenEditProfile={() => push({ view: 'editProfile' })}
+                refreshKey={profileRefreshKey}
+                onPlayVideo={handlePlayVideo}
+                onOpenChannel={handleOpenChannel}
+              />
+            )}
+
+            {visit.view === 'settings' && (
+              <SettingsScreen
+                tier={tier}
+                onBack={back}
+                onRequireAuth={() => requireAuth({ reason: 'settings' })}
+                onSignOut={handleSignOut}
+                onOpenAdmin={() => push({ view: 'admin' })}
+                onOpenTerms={() => push({ view: 'terms' })}
+                onOpenPrivacy={() => push({ view: 'privacy' })}
+                onOpenSafety={() => push({ view: 'safety' })}
+                onDeleted={() => {
+                  setProfileRefreshKey((k) => k + 1);
+                  selectTab('home');
+                }}
+              />
+            )}
+
+            {visit.view === 'terms' && <TermsScreen onBack={back} />}
+            {visit.view === 'privacy' && <PrivacyScreen onBack={back} />}
+            {visit.view === 'safety' && <SafetyCenterScreen onBack={back} />}
+
+            {visit.view === 'admin' && <AdminDashboard onBack={back} />}
+
+            {visit.view === 'support' && <SupportScreen onBack={back} />}
+
+            {visit.view === 'editProfile' && (
+              <EditProfileScreen
+                onBack={back}
+                onSaved={(savedName) => {
+                  setProfileRefreshKey((k) => k + 1);
+                  back();
+                  toast.success(savedName ? `You're in, ${savedName}.` : 'Profile updated. Smooth.');
+                }}
+              />
+            )}
           </div>
-          <h2 className="mb-2 text-lg font-semibold text-white">Sign in to upload</h2>
-          <p className="mb-6 text-center text-sm text-white/50">
-            Create an account or sign in to share your videos with Ghana
-          </p>
-          <button
-            onClick={() => setAuthOpen(true)}
-            className="flex items-center gap-2 rounded-full bg-accent px-6 py-3 font-semibold text-white transition-colors active:bg-accent-hover"
-          >
-            <LogIn className="h-5 w-5" />
-            Sign In
-          </button>
-        </div>
-      )}
-
-      {view === 'profile' && (
-        <ProfileScreen
-          email={user?.email ?? null}
-          tier={tier}
-          uploadedVideos={uploaded}
-          likedVideos={likedVideos}
-          loadingVideos={userVideosLoading}
-          onUpgrade={handleUpgradeClick}
-          onSignIn={() => setAuthOpen(true)}
-          onSignOut={handleSignOut}
-          onOpenSettings={() => setView('settings')}
-          onOpenEditProfile={() => setView('editProfile')}
-          refreshKey={profileRefreshKey}
-          onPlayVideo={handlePlayVideo}
-        />
-      )}
-
-      {view === 'settings' && (
-        <SettingsScreen
-          tier={tier}
-          onBack={() => setView('profile')}
-          onRequireAuth={() => setAuthOpen(true)}
-          onSignOut={handleSignOut}
-          onOpenAdmin={() => setView('admin')}
-          onOpenTerms={() => setView('terms')}
-          onOpenPrivacy={() => setView('privacy')}
-          onDeleted={() => {
-            setProfileRefreshKey((k) => k + 1);
-            setView('home');
-          }}
-        />
-      )}
-
-      {view === 'terms' && <TermsScreen onBack={() => setView('settings')} />}
-      {view === 'privacy' && <PrivacyScreen onBack={() => setView('settings')} />}
-
-      {view === 'admin' && <AdminDashboard onBack={() => setView('settings')} />}
-
-      {view === 'support' && <SupportScreen onBack={() => setView('profile')} />}
-
-      {view === 'editProfile' && (
-        <EditProfileScreen
-          onBack={() => setView('profile')}
-          onSaved={(savedName) => {
-            setProfileRefreshKey((k) => k + 1);
-            setView('profile');
-            toast.success(savedName ? `You're in, ${savedName}.` : 'Profile updated. Smooth.');
-          }}
-        />
-      )}
+        ))}
 
       <BottomNav
-        activeView={view === 'search' ? 'home' : view}
+        activeView={current.mainView}
         disabled={adLocked}
-        onChange={(v) => {
-          if (adLocked) return;
-          if (v === 'profile') {
-            setView('profile');
-          } else {
-            setView(v);
-          }
-        }}
+        onChange={handleSelectTab}
       />
       </div>
 
       <AuthScreen
         open={authOpen}
         onClose={() => setAuthOpen(false)}
+        reason={authRequest ? authReasons[authRequest.reason] : undefined}
+        onAuthenticated={() => {
+          if (authRequest?.visitKey === currentKey.current) {
+            void Promise.resolve().then(() => authRequest.resume?.()).catch(() => {
+              toast.error('Signed in, but the action could not finish. Please try again.');
+            });
+          }
+          setAuthRequest(undefined);
+        }}
         onSignIn={signIn}
         onSignUp={signUp}
       />
@@ -234,7 +303,20 @@ function App() {
         }}
       />
 
-      <MandatoryAgeGate />
+      <MandatoryAgeGate
+        onConfirmed={() => {
+          if (ageVerificationService.getSnapshot() === 'verified') {
+            void loadVideos(true);
+            return;
+          }
+          const unsubscribe = ageVerificationService.subscribe(() => {
+            if (ageVerificationService.getSnapshot() === 'verified') {
+              unsubscribe();
+              void loadVideos(true);
+            }
+          });
+        }}
+      />
     </div>
   );
 }

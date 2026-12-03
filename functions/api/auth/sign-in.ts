@@ -16,8 +16,8 @@ interface Env {
 export async function onRequestPost({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const ip = getClientIp(request);
 
-  // Rate limit: 15 sign-in attempts per 60 seconds per IP
-  const rateLimit = await checkRateLimit(`auth:sign-in:${ip}`, { maxRequests: 15, windowSeconds: 60 }, env.RATE_LIMITS);
+  // Rate limit: 5 sign-in attempts per 60 seconds per IP
+  const rateLimit = await checkRateLimit(`auth:sign-in:${ip}`, { maxRequests: 5, windowSeconds: 60 }, env.RATE_LIMITS);
   if (!rateLimit.allowed) {
     safeLog('auth:sign-in', `Rate limit exceeded for IP: ${ip}`);
     return buildRateLimitResponse(rateLimit);

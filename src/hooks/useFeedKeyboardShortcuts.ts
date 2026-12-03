@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { feedActions } from '@/lib/feedActions';
+import { modalNavigation } from '@/lib/modalNavigation';
 
 const HANDLERS: Record<string, () => void> = {
   ArrowDown: () => feedActions.emit('next'),
@@ -31,6 +32,7 @@ export function useFeedKeyboardShortcuts(enabled: boolean): void {
     if (!enabled) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (modalNavigation.isOpen()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isTypingTarget(e.target)) return;
       const handler = HANDLERS[e.key];

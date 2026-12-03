@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, waitFor, act } from '@testing-library/react';
 import { useAuth } from '@/hooks/useAuth';
 import type { UserTier } from '@/types';
+import { supabase } from '@/services/supabase';
+import { sessionService } from '@/services/session';
 
 const state = vi.hoisted(() => ({
   session: null as { user: { id: string; email?: string } } | null,
@@ -12,6 +14,7 @@ vi.mock('@/services/supabase', () => ({
   supabase: {
     auth: {
       getSession: vi.fn(async () => ({ data: { session: state.session }, error: null })),
+      getUser: vi.fn(async () => ({ data: { user: state.session?.user ?? null }, error: null })),
       onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
       signInWithPassword: vi.fn(async () => ({ error: null })),
       signUp: vi.fn(async () => ({ error: null })),
@@ -94,5 +97,27 @@ describe('useAuth tier detection', () => {
     const { result } = renderHook(() => useAuth());
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(['anonymous', 'free', 'pro']).toContain(result.current.tier as UserTier);
+  });
+
+  it('sends sign-in through the auth adapter once without repeating it through the session service', async () => {
+    const duplicate = vi.spyOn(sessionService, 'signIn');
+    const { result } = renderHook(() => useAuth());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.mocked(supabase.auth.signInWithPassword).mockClear();
+    await act(async () => { await result.current.signIn('viewer@example.test', 'password123'); });
+    expect(supabase.auth.signInWithPassword).toHaveBeenCalledOnce();
+    expect(duplicate).not.toHaveBeenCalled();
+  });
+
+  it('keeps email-confirmation sign-ups unauthenticated and sends only one request', async () => {
+    const duplicate = vi.spyOn(sessionService, 'signUp');
+    const { result } = renderHook(() => useAuth());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.mocked(supabase.auth.signUp).mockClear();
+    let response;
+    await act(async () => { response = await result.current.signUp('viewer@example.test', 'password123'); });
+    expect(response).toEqual({ error: null, authenticated: false });
+    expect(supabase.auth.signUp).toHaveBeenCalledOnce();
+    expect(duplicate).not.toHaveBeenCalled();
   });
 });

@@ -129,7 +129,7 @@ export async function supabaseSignIn(
       });
 
     let res = await attemptSignIn();
-    let data = (await res.json()) as Record<string, unknown>;
+    let data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
 
     if (!res.ok) {
       const msg =

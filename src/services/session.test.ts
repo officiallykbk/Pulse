@@ -101,4 +101,15 @@ describe('Phase 1: Client SessionModule', () => {
     expect(sessionService.getSnapshot().tier).toBe('anonymous');
     expect(sessionService.getCsrfToken()).toBeNull();
   });
+
+  it('keeps registration awaiting email confirmation anonymous even when the server returns a user record', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      user: { id: 'pending-user', email: 'pending@example.test' },
+      tier: 'anonymous',
+      message: 'Please check your email to confirm your account',
+    }), { status: 200 }));
+    const result = await sessionService.signUp('pending@example.test', 'password123');
+    expect(result).toEqual({ error: null, user: null });
+    expect(sessionService.getSnapshot()).toMatchObject({ user: null, tier: 'anonymous', loading: false });
+  });
 });

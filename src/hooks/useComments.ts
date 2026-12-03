@@ -47,18 +47,39 @@ export function useComments(videoId: string, enabled = true) {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setError(null);
-    const { data, error: commentsError } = await supabase
+    let { data, error: commentsError } = await supabase
       .from('comments')
       .select(`
         id,
         video_id,
         user_id,
+        parent_id,
         text,
         created_at
       `)
       .eq('video_id', videoId)
       .order('created_at', { ascending: false })
       .limit(50);
+
+    if (
+      commentsError &&
+      (commentsError.code === '42703' || commentsError.message?.toLowerCase().includes('parent_id'))
+    ) {
+      const fallback = await supabase
+        .from('comments')
+        .select(`
+          id,
+          video_id,
+          user_id,
+          text,
+          created_at
+        `)
+        .eq('video_id', videoId)
+        .order('created_at', { ascending: false })
+        .limit(50);
+      data = (fallback.data ?? []).map((c) => ({ ...c, parent_id: null }));
+      commentsError = fallback.error;
+    }
 
     if (requestId !== requestIdRef.current) return;
     if (commentsError) {
@@ -121,7 +142,7 @@ export function useComments(videoId: string, enabled = true) {
     }
   }, [enabled, fetchComments]);
 
-  const postComment = useCallback(async (text: string): Promise<{ error: string | null }> => {
+  const postComment = useCallback(async (text: string, parentId?: string | null): Promise<{ error: string | null }> => {
     const trimmed = text.trim();
     if (!trimmed) return { error: 'Comment cannot be empty' };
     if (trimmed.length > 500) return { error: 'Comment is too long (max 500 characters)' };
@@ -142,17 +163,45 @@ export function useComments(videoId: string, enabled = true) {
         return { error: `Account suspended: ${profile.ban_reason || 'Commenting has been disabled for your account.'}` };
       }
 
-      const { data, error: insertError } = await supabase
-        .from('comments')
-        .insert({ video_id: videoId, user_id: user.id, text: trimmed })
-        .select('id, video_id, user_id, text, created_at')
-        .single();
+      let data: Comment | null = null;
+      let insertError: { code?: string; message?: string } | null = null;
 
-      if (insertError) {
+      if (parentId) {
+        const res = await supabase
+          .from('comments')
+          .insert({ video_id: videoId, user_id: user.id, text: trimmed, parent_id: parentId })
+          .select('id, video_id, user_id, parent_id, text, created_at')
+          .single();
+        data = res.data;
+        insertError = res.error;
+
+        if (
+          insertError &&
+          (insertError.code === '42703' || insertError.message?.toLowerCase().includes('parent_id'))
+        ) {
+          const fallback = await supabase
+            .from('comments')
+            .insert({ video_id: videoId, user_id: user.id, text: trimmed })
+            .select('id, video_id, user_id, text, created_at')
+            .single();
+          data = fallback.data ? { ...fallback.data, parent_id: parentId } : null;
+          insertError = fallback.error;
+        }
+      } else {
+        const res = await supabase
+          .from('comments')
+          .insert({ video_id: videoId, user_id: user.id, text: trimmed })
+          .select('id, video_id, user_id, text, created_at')
+          .single();
+        data = res.data;
+        insertError = res.error;
+      }
+
+      if (insertError || !data) {
         return { error: 'That comment did not land. Give it another go.' };
       }
 
-      const newComment = enrichComment(data, profile ?? undefined);
+      const newComment = enrichComment({ ...data, parent_id: data.parent_id ?? parentId ?? null }, profile ?? undefined);
       setComments((prev) => [newComment, ...prev]);
       return { error: null };
     } catch {

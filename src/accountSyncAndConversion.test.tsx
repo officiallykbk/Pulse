@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { onRequestPost as handleAnonymousSync } from '../functions/api/sync/anonymous';
 import { accountSyncService } from './services/accountSync';
 import { anonymousState } from './lib/anonymousState';
@@ -249,7 +249,7 @@ describe('Phase 5: Anonymous-to-Account Synchronization & Conversion', () => {
   });
 
   describe('TrustConversionModal Component', () => {
-    it('renders save-limit modal with clear retention and device-sync explanation', () => {
+    it('renders save-limit modal with clear retention and device-sync explanation', async () => {
       const onContinue = vi.fn();
       const onClose = vi.fn();
 
@@ -269,7 +269,7 @@ describe('Phase 5: Anonymous-to-Account Synchronization & Conversion', () => {
       expect(screen.getByText('Sign Up to Save Permanently')).toBeInTheDocument();
 
       fireEvent.click(screen.getByText('Sign Up to Save Permanently'));
-      expect(onContinue).toHaveBeenCalledWith('save-limit');
+      await waitFor(() => expect(onContinue).toHaveBeenCalledWith('save-limit'));
       expect(onClose).toHaveBeenCalled();
     });
 

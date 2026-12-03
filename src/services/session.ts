@@ -327,8 +327,9 @@ class ProductionSessionService implements SessionModule {
         this.csrfToken = data.csrfToken;
       }
 
-      const user = data.user || null;
       const tier = data.tier || 'anonymous';
+      // Registration may return a user record without creating a session.
+      const user = tier === 'anonymous' ? null : data.user || null;
 
       this.updateSnapshot({
         user,
@@ -346,22 +347,28 @@ class ProductionSessionService implements SessionModule {
   }
 
   async signOut(): Promise<void> {
-    this.updateSnapshot({ loading: true });
+    const token = this.csrfToken;
+    this.csrfToken = null;
+    pruneLegacyKeys();
+    uiSession.clear();
+    this.updateSnapshot({
+      user: null,
+      tier: 'anonymous',
+      loading: true,
+      error: null,
+    });
 
     try {
       await fetch('/api/auth/sign-out', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          ...(this.csrfToken ? { 'x-csrf-token': this.csrfToken } : {}),
+          ...(token ? { 'x-csrf-token': token } : {}),
         },
       });
     } catch {
       // Best-effort sign-out
     } finally {
-      this.csrfToken = null;
-      pruneLegacyKeys();
-      uiSession.clear();
       this.updateSnapshot({
         user: null,
         tier: 'anonymous',

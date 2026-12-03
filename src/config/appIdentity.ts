@@ -23,6 +23,7 @@ export interface AppIdentity {
     legacySettings?: string[];
     viewingBudget: string;
     legacyViewingBudget?: string[];
+    safetyReceipts: string;
   };
   share: {
     defaultText: string;
@@ -50,6 +51,7 @@ export const APP_IDENTITY: AppIdentity = {
     legacySettings: ['ghanareels:settings'],
     viewingBudget: 'pulse_anonymous_viewing',
     legacyViewingBudget: ['ghanareels_anonymous_viewing'],
+    safetyReceipts: 'pulse:safety-report-receipts',
   },
   share: {
     defaultText: 'Check out this video on Pulse',

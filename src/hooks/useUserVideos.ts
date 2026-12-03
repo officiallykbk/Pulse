@@ -68,5 +68,6 @@ export function useUserVideos(userId: string | null) {
     })();
   }, [fetchUploaded, fetchLiked]);
 
-  return { uploaded, liked, loading, refresh: () => Promise.all([fetchUploaded(), fetchLiked()]) };
+  const refresh = useCallback(() => Promise.all([fetchUploaded(), fetchLiked()]), [fetchUploaded, fetchLiked]);
+  return { uploaded, liked, loading, refresh };
 }

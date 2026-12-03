@@ -25,8 +25,8 @@ async function fetchTier(userId: string): Promise<UserTier> {
 }
 
 export function useAuth(): AuthState & {
-  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
-  signUp: (email: string, password: string) => Promise<{ error: string | null }>;
+  signIn: (email: string, password: string) => Promise<{ error: string | null; authenticated?: boolean }>;
+  signUp: (email: string, password: string) => Promise<{ error: string | null; authenticated?: boolean }>;
   signOut: () => Promise<void>;
 } {
   const [state, setState] = useState<AuthState>(() => {
@@ -41,18 +41,20 @@ export function useAuth(): AuthState & {
 
   useEffect(() => {
     let cancelled = false;
+    let authSeq = 0;
 
     // Bridge with Supabase auth (allows tests mocking supabase.auth to execute predictably)
     const subAuth = supabase.auth;
     let authUnsubscribe: (() => void) | undefined;
 
     if (subAuth?.getSession && subAuth?.onAuthStateChange) {
+      const initSeq = ++authSeq;
       subAuth.getSession().then(({ data: { session } }) => {
-        if (cancelled) return;
+        if (cancelled || initSeq !== authSeq) return;
         if (session?.user) {
           (async () => {
             const tier = await fetchTier(session.user.id);
-            if (!cancelled) {
+            if (!cancelled && initSeq === authSeq) {
               setState({
                 user: { id: session.user.id, email: session.user.email ?? '' },
                 tier,
@@ -72,10 +74,11 @@ export function useAuth(): AuthState & {
 
       const { data: listener } = subAuth.onAuthStateChange((_event, session) => {
         if (cancelled) return;
+        const eventSeq = ++authSeq;
         (async () => {
           if (session?.user) {
             const tier = await fetchTier(session.user.id);
-            if (!cancelled) {
+            if (!cancelled && eventSeq === authSeq) {
               setState({
                 user: { id: session.user.id, email: session.user.email ?? '' },
                 tier,
@@ -83,7 +86,7 @@ export function useAuth(): AuthState & {
               });
             }
           } else {
-            if (!cancelled) {
+            if (!cancelled && eventSeq === authSeq) {
               setState({ user: null, tier: 'anonymous', loading: false });
             }
           }
@@ -97,8 +100,8 @@ export function useAuth(): AuthState & {
       if (cancelled) return;
       const snap = sessionService.getSnapshot();
       setState((prev) => {
-        // If subAuth bridge or prior auth established a user and sessionService is anonymous, retain user
-        if (!snap.user && prev.user) {
+        // Only retain previous user if sessionService is still bootstrapping/loading
+        if (!snap.user && prev.user && snap.loading) {
           return prev;
         }
         return {
@@ -122,6 +125,8 @@ export function useAuth(): AuthState & {
     if (supabase.auth?.signInWithPassword) {
       const { error } = await supabase.auth.signInWithPassword({ email, password });
       if (error) return { error: error.message };
+      // The compatibility auth client already delegates to sessionService.
+      return { error: null };
     }
     const res = await sessionService.signIn(email, password);
     return { error: res.error };
@@ -131,17 +136,20 @@ export function useAuth(): AuthState & {
     if (supabase.auth?.signUp) {
       const { error } = await supabase.auth.signUp({ email, password });
       if (error) return { error: error.message };
+      const { data: { user } } = await supabase.auth.getUser();
+      return { error: null, authenticated: Boolean(user) };
     }
     const res = await sessionService.signUp(email, password);
-    return { error: res.error };
+    return { error: res.error, authenticated: Boolean(res.user) };
   }, []);
 
   const signOut = useCallback(async () => {
+    setState({ user: null, tier: 'anonymous', loading: false });
     if (supabase.auth?.signOut) {
       await supabase.auth.signOut();
+    } else {
+      await sessionService.signOut();
     }
-    await sessionService.signOut();
-    setState({ user: null, tier: 'anonymous', loading: false });
   }, []);
 
   return { ...state, signIn, signUp, signOut };

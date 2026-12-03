@@ -1,6 +1,70 @@
 import { publicSupabase } from './publicSupabase';
 import { accountSupabase } from './accountSupabase';
 import { sessionService } from './session';
+import { fetchWithTimeout } from '@/lib/safeFetch';
+
+function getSameOriginFeedUrl(): string {
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    return `${window.location.origin}/api/feed`;
+  }
+  return 'http://localhost:5173/api/feed';
+}
+
+async function callServerFeedSeam(args?: Record<string, unknown>) {
+  const limit = typeof args?.p_limit === 'number' ? args.p_limit : 10;
+  const sessionId = typeof args?.p_session_id === 'string' ? args.p_session_id : null;
+  const excludeIds = Array.isArray(args?.p_exclude_video_ids)
+    ? (args.p_exclude_video_ids as string[])
+    : [];
+
+  const baseUrl = getSameOriginFeedUrl();
+  const usePost = excludeIds.length > 0;
+
+  const response = usePost
+    ? await fetchWithTimeout(baseUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          limit,
+          sessionId,
+          excludeIds,
+        }),
+      })
+    : await fetchWithTimeout(
+        (() => {
+          const url = new URL(baseUrl);
+          url.searchParams.set('limit', String(limit));
+          if (sessionId) url.searchParams.set('session_id', sessionId);
+          return url.toString();
+        })(),
+        {
+          method: 'GET',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        },
+      );
+
+  const payload = (await response.json().catch(() => ({}))) as {
+    videos?: unknown[];
+    error?: string;
+  };
+
+  if (!response.ok) {
+    return {
+      data: null,
+      error: { message: payload.error || `Feed request failed (${response.status})` },
+    };
+  }
+
+  return {
+    data: Array.isArray(payload.videos) ? payload.videos : [],
+    error: null,
+  };
+}
 
 /**
  * Temporary compatibility export for Supabase.
@@ -33,6 +97,10 @@ export const supabase = {
     return publicSupabase.from(table);
   },
   rpc: (fn: string, args?: Record<string, unknown>) => {
+    if (fn === 'get_feed') {
+      return callServerFeedSeam(args) as unknown as ReturnType<typeof publicSupabase.rpc>;
+    }
+
     const strictAccountRpcs = [
       'record_watch_progress',
       'claim_video_job',
@@ -69,9 +137,17 @@ export const supabase = {
       };
     },
     onAuthStateChange: (callback: (event: string, session: { user: { id: string; email?: string } } | null) => void) => {
+      let lastUserId: string | null = sessionService.getSnapshot().user?.id ?? null;
       const unsubscribe = sessionService.subscribe(() => {
         const snap = sessionService.getSnapshot();
-        callback('SIGNED_IN', snap.user ? { user: { id: snap.user.id, email: snap.user.email } } : null);
+        const currentUserId = snap.user?.id ?? null;
+        if (currentUserId !== lastUserId) {
+          lastUserId = currentUserId;
+          callback(
+            currentUserId ? 'SIGNED_IN' : 'SIGNED_OUT',
+            snap.user ? { user: { id: snap.user.id, email: snap.user.email } } : null
+          );
+        }
       });
       return { data: { subscription: { unsubscribe } } };
     },
