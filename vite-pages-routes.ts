@@ -12,11 +12,15 @@ const STATIC_ROUTES: Record<string, string> = {
   '/api/auth/sign-out': './functions/api/auth/sign-out.ts',
   '/api/auth/session': './functions/api/auth/session.ts',
   '/api/auth/adopt': './functions/api/auth/adopt.ts',
+  '/api/feed': './functions/api/feed/index.ts',
+  '/api/feed/outcome': './functions/api/feed/outcome.ts',
   '/api/telemetry/event': './functions/api/telemetry/event.ts',
   '/api/uploads/sign': './functions/api/uploads/sign.ts',
   '/api/reports/submit': './functions/api/reports/submit.ts',
   '/api/payments/verify': './functions/api/payments/verify.ts',
   '/api/sync/anonymous': './functions/api/sync/anonymous.ts',
+  '/safety': './functions/safety/index.ts',
+  '/safety/report': './functions/safety/report.ts',
 };
 
 export function matchPagesRoute(pathname: string): MatchedPagesRoute | null {

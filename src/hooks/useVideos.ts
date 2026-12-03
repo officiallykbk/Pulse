@@ -1,22 +1,50 @@
 import { useState, useCallback, useRef } from 'react';
 import { supabase, publicSupabase } from '@/services/supabase';
+import { sessionService } from '@/services/session';
+import { getFeedSessionId, type FeedSignalType } from '@/services/feedRanker';
 import type { Video } from '@/types';
 
 const PAGE_SIZE = 10;
 
+async function enrichSingleVideoWithProfile(video: Video): Promise<Video> {
+  if (!video.uploader_id || video.uploader) return video;
+  try {
+    const { data: profile } = await publicSupabase
+      .from('profiles')
+      .select('id, display_name, avatar_url')
+      .eq('id', video.uploader_id)
+      .maybeSingle();
+    if (profile) {
+      return { ...video, uploader: profile };
+    }
+  } catch {
+    // Non-blocking: retain video even if profile lookup fails
+  }
+  return video;
+}
+
+/**
+ * Server-computed feed hook.
+ *
+ * All candidate selection, scoring, review-gate filtering, and re-ranking occur
+ * inside PostgreSQL `public.get_feed` behind the `/api/feed` seam. No ranking or
+ * fallback ordering runs in the browser.
+ */
 export function useVideos() {
   const [videos, setVideos] = useState<Video[]>([]);
   const [initialLoading, setInitialLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const offsetRef = useRef(0);
   const loadingMoreRef = useRef(false);
+  const videosRef = useRef<Video[]>([]);
+
+  videosRef.current = videos;
 
   const loadVideos = useCallback(async (reset: boolean = false) => {
     if (reset) {
       setInitialLoading(true);
-      offsetRef.current = 0;
+      setHasMore(true);
     } else {
       if (loadingMoreRef.current) return;
       loadingMoreRef.current = true;
@@ -24,76 +52,65 @@ export function useVideos() {
     }
     setError(null);
 
-    const offset = reset ? 0 : offsetRef.current;
-
     try {
-      let { data, error: queryError } = await supabase
-        .from('videos')
-        .select(
-          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at'
-        )
-        .eq('is_active', true)
-        .in('status', ['published', 'ready'])
-        .eq('visibility', 'public')
-        .order('created_at', { ascending: false })
-        .range(offset, offset + PAGE_SIZE - 1);
+      const isSignedIn = Boolean(sessionService.getSnapshot().user);
+      const sessionId = getFeedSessionId(isSignedIn);
+      const excludeIds = reset ? [] : videosRef.current.map((v) => v.id).slice(-100);
 
-      // Schema fallback: if remote database hasn't had the publishing/moderation columns migration applied yet (PostgreSQL 42703)
-      if (queryError && (queryError.code === '42703' || queryError.message?.toLowerCase().includes('status') || queryError.message?.toLowerCase().includes('visibility'))) {
-        const fallback = await supabase
-          .from('videos')
-          .select(
-            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, view_count, like_count, comment_count, share_count, created_at'
-          )
-          .eq('is_active', true)
-          .order('created_at', { ascending: false })
-          .range(offset, offset + PAGE_SIZE - 1);
-        data = (fallback.data ?? []).map((v) => ({
-          ...v,
-          status: 'published' as const,
-          visibility: 'public' as const,
-        }));
-        queryError = fallback.error;
-      }
+      const rpcRes = await supabase.rpc('get_feed', {
+        p_limit: PAGE_SIZE,
+        p_session_id: sessionId,
+        p_exclude_video_ids: excludeIds,
+      });
 
-      if (queryError) {
-        setError(queryError.message);
+      if (rpcRes.error) {
+        setError(rpcRes.error.message || 'Unable to load feed');
         return;
       }
 
-      if (!data || data.length === 0) {
+      const rawRows = (Array.isArray(rpcRes.data) ? rpcRes.data : []) as Array<
+        Video & {
+          uploader_display_name?: string | null;
+          uploader_avatar_url?: string | null;
+        }
+      >;
+
+      if (rawRows.length === 0) {
+        if (reset) setVideos([]);
         setHasMore(false);
         return;
       }
 
-      const uploaderIds = [...new Set(data.map((v) => v.uploader_id).filter(Boolean))] as string[];
-      let enrichedVideos: Video[] = data;
-      if (uploaderIds.length > 0) {
-        try {
-          const { data: profiles } = await publicSupabase
-            .from('profiles')
-            .select('id, display_name, avatar_url')
-            .in('id', uploaderIds);
-          if (profiles && profiles.length > 0) {
-            const pMap = new Map(profiles.map((p) => [p.id, p]));
-            enrichedVideos = data.map((v) => ({
-              ...v,
-              uploader: v.uploader_id ? pMap.get(v.uploader_id) ?? null : null,
-            }));
-          }
-        } catch {
-          // Non-blocking: retain videos even if profile enrichment fails
-        }
-      }
+      const normalizedBatch: Video[] = rawRows.map((row) => {
+        const { uploader_display_name, uploader_avatar_url, ...rest } = row;
+        return {
+          ...rest,
+          uploader:
+            row.uploader ??
+            (row.uploader_id
+              ? {
+                  id: row.uploader_id,
+                  display_name: uploader_display_name ?? null,
+                  avatar_url: uploader_avatar_url ?? null,
+                }
+              : null),
+        };
+      });
 
       if (reset) {
-        setVideos(enrichedVideos);
+        setVideos(normalizedBatch);
       } else {
-        setVideos((prev) => [...prev, ...enrichedVideos]);
+        setVideos((prev) => {
+          const existingIds = new Set(prev.map((v) => v.id));
+          const uniqueNew = normalizedBatch.filter((v) => !existingIds.has(v.id));
+          if (uniqueNew.length === 0) {
+            setHasMore(false);
+          }
+          return [...prev, ...uniqueNew];
+        });
       }
-      offsetRef.current = offset + data.length;
 
-      if (data.length < PAGE_SIZE) {
+      if (normalizedBatch.length < PAGE_SIZE) {
         setHasMore(false);
       }
     } catch (err) {
@@ -105,60 +122,56 @@ export function useVideos() {
     }
   }, []);
 
+  /**
+   * Server-side signal hook seam (Phase 2 connects swipe-away outcomes directly
+   * to `/api/feed/outcome` without any React-side score calculation).
+   */
+  const recordFeedSignal: (
+    video: Video,
+    signal: FeedSignalType,
+    activeVideoIndex?: number,
+  ) => void = useCallback(() => {
+    // Intentional server-only seam in Phase 1: zero client-side re-ranking.
+  }, []);
+
   const loadVideoById = useCallback(async (videoId: string) => {
-    if (!videoId || videos.some((video) => video.id === videoId)) return;
+    if (!videoId || videosRef.current.some((video) => video.id === videoId)) return;
     try {
-      const { data: initialData, error: queryError } = await supabase
+      const { data: initialData } = await supabase
         .from('videos')
-        .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at')
+        .select(
+          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, hls_master_url, category, tags, view_count, like_count, comment_count, share_count, created_at',
+        )
         .eq('id', videoId)
         .eq('is_active', true)
-        .in('status', ['published', 'ready'])
-        .eq('visibility', 'public')
+        .eq('status', 'published')
+        .in('visibility', ['public', 'age_restricted'])
         .maybeSingle();
 
-      let data = initialData;
-
-      if (queryError && (queryError.code === '42703' || queryError.message?.toLowerCase().includes('status') || queryError.message?.toLowerCase().includes('visibility'))) {
-        const fallback = await supabase
-          .from('videos')
-          .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, view_count, like_count, comment_count, share_count, created_at')
-          .eq('id', videoId)
-          .eq('is_active', true)
-          .maybeSingle();
-        data = fallback.data ? {
-          ...fallback.data,
-          status: 'published' as const,
-          visibility: 'public' as const,
-        } : null;
-      }
-
-      if (data) {
-        let enriched: Video = data;
-        if (data.uploader_id) {
-          try {
-            const { data: profile } = await publicSupabase
-              .from('profiles')
-              .select('id, display_name, avatar_url')
-              .eq('id', data.uploader_id)
-              .maybeSingle();
-            if (profile) {
-              enriched = { ...data, uploader: profile };
-            }
-          } catch {
-            // Non-blocking
-          }
-        }
-        setVideos((current) => current.some((video) => video.id === enriched.id) ? current : [enriched, ...current]);
+      if (initialData) {
+        const enriched = await enrichSingleVideoWithProfile(initialData as Video);
+        setVideos((current) =>
+          current.some((video) => video.id === enriched.id) ? current : [enriched, ...current],
+        );
       }
     } catch {
       // Non-blocking if deep-linked video fetch fails or is blocked
     }
-  }, [videos]);
-
-  const injectVideo = useCallback((video: Video) => {
-    setVideos((current) => current.some((v) => v.id === video.id) ? current : [video, ...current]);
   }, []);
 
-  return { videos, initialLoading, loadingMore, hasMore, error, loadVideos, loadVideoById, injectVideo };
+  const injectVideo = useCallback((video: Video) => {
+    setVideos((current) => (current.some((v) => v.id === video.id) ? current : [video, ...current]));
+  }, []);
+
+  return {
+    videos,
+    initialLoading,
+    loadingMore,
+    hasMore,
+    error,
+    loadVideos,
+    loadVideoById,
+    injectVideo,
+    recordFeedSignal,
+  };
 }

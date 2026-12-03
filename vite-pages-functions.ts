@@ -207,7 +207,7 @@ export function pagesFunctionsDevPlugin(): Plugin {
           return next();
         }
 
-        if (!pathname.startsWith('/api/') && !pathname.startsWith('/media/')) {
+        if (!pathname.startsWith('/api/') && !pathname.startsWith('/media/') && !pathname.startsWith('/safety')) {
           return next();
         }
 

@@ -1,44 +1,65 @@
-import { useRef, useMemo, useCallback, useState, useEffect } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { Keyboard } from 'lucide-react';
-import { VideoCard } from '@/components/VideoCard';
 import { AdContainer } from '@/components/AdContainer';
+import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import { TopBar } from '@/components/TopBar';
+import { VideoCard } from '@/components/VideoCard';
+import type { PlayerSlotState } from '@/components/VideoPlayer';
 import { useAdFrequency } from '@/hooks/useAdFrequency';
 import { useFeedKeyboardShortcuts } from '@/hooks/useFeedKeyboardShortcuts';
+import { useModalOpen } from '@/hooks/useModalNavigation';
+import type { RequireAuth } from '@/lib/authIntent';
 import { feedActions } from '@/lib/feedActions';
-import type { PlayerSlotState } from '@/components/VideoPlayer';
-import type { Video, FeedItem, UserTier } from '@/types';
+import type { FeedSignalType } from '@/services/feedRanker';
+import type { FeedItem, UserTier, Video } from '@/types';
+import { useContainerHeight } from './feed/useContainerHeight';
+import { useFeedDwellTracking } from './feed/useFeedDwellTracking';
+import { useFeedScrollLock } from './feed/useFeedScrollLock';
 
 interface VideoFeedProps {
   videos: Video[];
   tier: UserTier;
   hasMore: boolean;
   loadingMore: boolean;
+  loadingVideo?: boolean;
   onLoadMore: () => void;
   onUpgrade: () => void;
-  onRequireAuth: () => void;
+  onRequireAuth: RequireAuth;
   onSearch: () => void;
+  onBack?: () => void;
+  backLabel?: string;
+  onActiveVideoChange?: (videoId: string) => void;
+  onOpenChannel?: (creator: CreatorPreview) => void;
   onAdLockChange?: (locked: boolean) => void;
+  onFeedSignal?: (video: Video, signal: FeedSignalType, activeVideoIndex?: number) => void;
   initialVideoId?: string | null;
   shareOrigin?: string;
 }
 
+/** Fullscreen snap-scrolling video feed with dynamic ad placement, virtualization, and keyboard navigation. */
 export function VideoFeed({
   videos,
   tier,
   hasMore,
   loadingMore,
+  loadingVideo = false,
   onLoadMore,
   onUpgrade,
   onRequireAuth,
   onSearch,
+  onBack,
+  backLabel,
+  onActiveVideoChange,
+  onOpenChannel,
   onAdLockChange,
+  onFeedSignal,
   initialVideoId,
   shareOrigin,
 }: VideoFeedProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [adLocked, setAdLocked] = useState(false);
+  const modalOpen = useModalOpen();
   const { shouldShowAd } = useAdFrequency(tier);
 
   const feedItems: FeedItem[] = useMemo(() => {
@@ -54,56 +75,19 @@ export function VideoFeed({
     return items;
   }, [videos, shouldShowAd]);
 
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [containerHeight, setContainerHeight] = useState<number>(() => {
-    if (typeof window !== 'undefined' && window.innerHeight > 0) {
-      return window.innerHeight;
-    }
-    return 800;
-  });
-
-  // Track the exact clientHeight of the scroll container to ensure full-bleed card snapping across all screen heights
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-
-    const measureHeight = () => {
-      const h = el.clientHeight;
-      if (h > 0 && Math.abs(h - containerHeight) >= 1) {
-        setContainerHeight(h);
-      }
-    };
-
-    measureHeight();
-
-    let ro: ResizeObserver | null = null;
-    if (typeof ResizeObserver !== 'undefined') {
-      ro = new ResizeObserver((entries) => {
-        for (const entry of entries) {
-          const h = Math.round(entry.contentRect.height);
-          if (h > 0 && Math.abs(h - containerHeight) >= 1) {
-            setContainerHeight(h);
-          }
-        }
-      });
-      ro.observe(el);
-    }
-
-    window.addEventListener('resize', measureHeight);
-    window.addEventListener('orientationchange', measureHeight);
-
-    return () => {
-      if (ro) ro.disconnect();
-      window.removeEventListener('resize', measureHeight);
-      window.removeEventListener('orientationchange', measureHeight);
-    };
-  }, [containerHeight]);
+  const [activeIndex, setActiveIndex] = useState(() => Math.max(0,
+    feedItems.findIndex((item) => item.type === 'video' && item.id === initialVideoId)
+  ));
+  const restoredVideoId = useRef<string | null>(null);
+  const containerHeight = useContainerHeight(scrollRef);
 
   const virtualizer = useVirtualizer({
     count: feedItems.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => containerHeight,
-    overscan: 1, // Strict sliding 3-slot window (prev, active, next)
+    initialOffset: activeIndex * containerHeight,
+    initialRect: { width: window.innerWidth, height: containerHeight },
+    overscan: 2, // Stable snap anchors: 2 above, active, 2 below
     gap: 0,
   });
 
@@ -112,14 +96,28 @@ export function VideoFeed({
   }, [containerHeight, virtualizer]);
 
   useEffect(() => {
-    if (!initialVideoId) return;
+    if (!initialVideoId || restoredVideoId.current === initialVideoId || !containerHeight) return;
     const idx = feedItems.findIndex((item) => item.type === 'video' && item.video?.id === initialVideoId);
     if (idx !== -1) {
-      setActiveIndex(idx);
-      virtualizer.scrollToIndex(idx, { align: 'start' });
+      // Wait for the virtual rows to commit before browser scroll snapping chooses an anchor.
+      const frame = requestAnimationFrame(() => {
+        virtualizer.scrollToIndex(idx, { align: 'start' });
+        restoredVideoId.current = initialVideoId;
+        setActiveIndex(idx);
+        onActiveVideoChange?.(initialVideoId);
+      });
+      return () => cancelAnimationFrame(frame);
     }
-  }, [initialVideoId, feedItems, virtualizer]);
+  }, [initialVideoId, feedItems, virtualizer, containerHeight, onActiveVideoChange]);
 
+  useEffect(() => {
+    const active = feedItems[activeIndex];
+    if (active?.type !== 'video') return;
+    if (initialVideoId && restoredVideoId.current !== initialVideoId) return;
+    onActiveVideoChange?.(active.id);
+  }, [activeIndex, feedItems, initialVideoId, onActiveVideoChange]);
+
+  // Keep active video index aligned with scroll container without premature mid-swipe flip
   const handleScroll = useCallback(() => {
     const el = scrollRef.current;
     if (!el || adLocked) return;
@@ -129,7 +127,10 @@ export function VideoFeed({
       feedItems.length - 1,
       Math.max(0, Math.round(el.scrollTop / itemHeight))
     );
-    if (computedIndex !== activeIndex) {
+
+    // If the scroll container is physically resting at a snap point (within 4px), update immediately
+    const isAligned = Math.abs(el.scrollTop - computedIndex * itemHeight) <= 4;
+    if (isAligned && computedIndex !== activeIndex) {
       setActiveIndex(computedIndex);
     }
 
@@ -137,6 +138,37 @@ export function VideoFeed({
     const nearBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - itemHeight * 2;
     if (nearBottom) onLoadMore();
   }, [hasMore, loadingMore, onLoadMore, adLocked, feedItems.length, activeIndex, containerHeight]);
+
+  // Handle momentum scroll end (both native scrollend and settling fallback debounce)
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+
+    let timeoutId: number | null = null;
+
+    const onScrollEnd = () => {
+      const itemHeight = containerHeight || el.clientHeight || window.innerHeight;
+      const computedIndex = Math.min(
+        feedItems.length - 1,
+        Math.max(0, Math.round(el.scrollTop / itemHeight))
+      );
+      setActiveIndex(computedIndex);
+    };
+
+    const handleScrollDebounce = () => {
+      if (timeoutId) window.clearTimeout(timeoutId);
+      timeoutId = window.setTimeout(onScrollEnd, 90);
+    };
+
+    el.addEventListener('scroll', handleScrollDebounce, { passive: true });
+    el.addEventListener('scrollend', onScrollEnd, { passive: true });
+
+    return () => {
+      if (timeoutId) window.clearTimeout(timeoutId);
+      el.removeEventListener('scroll', handleScrollDebounce);
+      el.removeEventListener('scrollend', onScrollEnd);
+    };
+  }, [containerHeight, feedItems.length]);
 
   const scrollToNext = useCallback(() => {
     if (activeIndex + 1 < feedItems.length) {
@@ -176,45 +208,36 @@ export function VideoFeed({
     return () => clearTimeout(timer);
   }, []);
 
-  // Block all scroll input while a locked ad is on screen (no per-event correction)
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el || !adLocked) return;
+  useFeedScrollLock(scrollRef, adLocked || modalOpen);
 
-    const preventScroll = (e: Event) => {
-      e.preventDefault();
-      e.stopPropagation();
-    };
-    const preventKeyScroll = (e: KeyboardEvent) => {
-      const scrollKeys = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '];
-      if (scrollKeys.includes(e.key)) {
-        e.preventDefault();
-      }
-    };
-    el.addEventListener('wheel', preventScroll, { passive: false });
-    el.addEventListener('touchmove', preventScroll, { passive: false });
-    el.addEventListener('keydown', preventKeyScroll, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', preventScroll);
-      el.removeEventListener('touchmove', preventScroll);
-      el.removeEventListener('keydown', preventKeyScroll);
-    };
-  }, [adLocked]);
+  const dwellTracking = useFeedDwellTracking({
+    activeIndex,
+    feedItems,
+    videos,
+    adLocked,
+    scrollRef,
+    onAdLockChange,
+    onFeedSignal,
+    setAdLocked,
+  });
 
-  useEffect(() => {
-    const currentItem = feedItems[activeIndex];
-    if (currentItem?.type !== 'ad' && adLocked) {
-      setAdLocked(false);
-      onAdLockChange?.(false);
-    }
-  }, [activeIndex, feedItems, adLocked, onAdLockChange]);
+  const handleFeedSignal = useCallback(
+    (video: Video, signal: FeedSignalType) => {
+      dwellTracking?.recordInteractionSignal(video, signal);
+      if (!onFeedSignal) return;
+      const vIdx = videos.findIndex((v) => v.id === video.id);
+      onFeedSignal(video, signal, vIdx >= 0 ? vIdx : undefined);
+    },
+    [onFeedSignal, videos, dwellTracking]
+  );
 
   if (feedItems.length === 0) {
     return (
-      <div className="flex h-full items-center justify-center bg-black">
+      <div className="relative flex h-full items-center justify-center bg-black">
+        <TopBar tier={tier} onUpgrade={onUpgrade} onSearch={onSearch} onBack={onBack} backLabel={backLabel} />
         <div className="text-center">
-          <p className="text-lg font-semibold text-white/80">No videos yet</p>
-          <p className="mt-1 text-sm text-white/50">Check back soon for fresh content</p>
+          <p role={loadingVideo ? 'status' : undefined} className="text-lg font-semibold text-white/80">{loadingVideo ? 'Loading video…' : onBack ? 'Video unavailable' : 'No videos yet'}</p>
+          {!loadingVideo && <p className="mt-1 text-sm text-white/50">{onBack ? 'Go back to keep browsing' : 'Check back soon for fresh content'}</p>}
         </div>
       </div>
     );
@@ -226,6 +249,8 @@ export function VideoFeed({
         tier={tier}
         onUpgrade={onUpgrade}
         onSearch={onSearch}
+        onBack={onBack}
+        backLabel={backLabel}
         disabled={adLocked}
         hideUpgrade={feedItems[activeIndex]?.type === 'ad'}
       />
@@ -245,7 +270,7 @@ export function VideoFeed({
       <div
         ref={scrollRef}
         onScroll={handleScroll}
-        className="h-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain"
+        className="feed-scroll-container h-full snap-y snap-mandatory overflow-y-auto overscroll-y-contain"
         style={{
           scrollbarWidth: 'none',
           touchAction: adLocked ? 'none' : 'pan-y',
@@ -277,10 +302,12 @@ export function VideoFeed({
               <div
                 key={virtualItem.key}
                 data-index={virtualItem.index}
-                className="absolute left-0 top-0 w-full snap-start snap-always"
+                data-video-id={item.video?.id}
+                data-active={isItemActive}
+                className="feed-card-slide absolute left-0 top-0 w-full snap-start snap-always"
                 style={{
                   height: `${containerHeight}px`,
-                  transform: `translateY(${virtualItem.index * containerHeight}px)`,
+                  transform: `translate3d(0, ${virtualItem.index * containerHeight}px, 0)`,
                   scrollSnapStop: 'always',
                 }}
               >
@@ -304,6 +331,8 @@ export function VideoFeed({
                       slotState={slotState}
                       tier={tier}
                       onRequireAuth={onRequireAuth}
+                      onOpenChannel={onOpenChannel}
+                      onFeedSignal={handleFeedSignal}
                       shareUrl={shareOrigin ? new URL(`/watch/${item.video.id}`, shareOrigin).toString() : undefined}
                     />
                   ) : null}
