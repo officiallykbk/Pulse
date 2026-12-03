@@ -112,7 +112,7 @@ describe('Phase 4: Privacy-First Self-Contained Deployment & Browser/Extension R
 
   describe('3. Boot & Data Hook Resilience (Zero Infinite Loading Freeze)', () => {
     it('recovers cleanly to non-loading state in useVideos if network/extension rejects query', async () => {
-      vi.spyOn(supabase, 'from').mockImplementation(() => {
+      vi.spyOn(supabase, 'rpc').mockImplementation(() => {
         throw new TypeError('Failed to fetch: ERR_BLOCKED_BY_CLIENT');
       });
 
