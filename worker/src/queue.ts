@@ -20,6 +20,8 @@ export class JobQueue {
   private transcoder: Transcoder;
   private storage: StorageService;
   private activeJobs = new Set<string>();
+  private lastScoreRefreshAt = 0;
+  private readonly scoreRefreshIntervalMs = 5 * 60 * 1000; // 5 minutes
 
   constructor(private config: WorkerConfig) {
     this.supabase = createClient(config.supabaseUrl, config.supabaseServiceRoleKey, {
@@ -136,12 +138,12 @@ export class JobQueue {
 
       console.log(`[${this.config.workerId}] Transcoding succeeded! Final master URL: ${finalMasterUrl}`);
 
-      // 4. Update database to ready
+      // 4. Queue transcoded video for mandatory administrative review before publication
       const { error: updateError } = await this.supabase
         .from('videos')
         .update({
-          status: 'ready',
-          is_active: true,
+          status: 'pending_review',
+          is_active: false,
           video_url: finalMasterUrl,
           hls_master_url: finalMasterUrl,
           thumbnail_url: finalPosterUrl,
@@ -156,10 +158,10 @@ export class JobQueue {
         .eq('id', videoId);
 
       if (updateError) {
-        throw new Error(`Failed to update video record to 'ready': ${updateError.message}`);
+        throw new Error(`Failed to update video record to 'pending_review': ${updateError.message}`);
       }
 
-      console.log(`[${this.config.workerId}] Video ${videoId} marked as READY.`);
+      console.log(`[${this.config.workerId}] Video ${videoId} queued as PENDING_REVIEW.`);
     } catch (err) {
       const errMsg = (err as Error).message || 'Unknown transcoding error';
       console.error(`[${this.config.workerId}] Transcoding failed for ${videoId}:`, errMsg);
@@ -182,9 +184,31 @@ export class JobQueue {
   }
 
   /**
+   * Refreshes Bayesian quality_score and time-decayed trending_score on active videos
+   * every 5 minutes using idle ARM worker cycles.
+   */
+  async refreshFeedScoresIfDue(): Promise<void> {
+    const now = Date.now();
+    if (now - this.lastScoreRefreshAt < this.scoreRefreshIntervalMs) {
+      return;
+    }
+    this.lastScoreRefreshAt = now;
+    try {
+      const { error } = await this.supabase.rpc('refresh_video_ranking_scores');
+      if (error) {
+        console.warn(`[${this.config.workerId}] Feed score refresh skipped:`, error.message);
+      }
+    } catch (err) {
+      console.warn(`[${this.config.workerId}] Feed score refresh error:`, err);
+    }
+  }
+
+  /**
    * Main poll loop tick supporting bounded worker concurrency
    */
   async tick(): Promise<void> {
+    void this.refreshFeedScoresIfDue();
+
     const availableSlots = this.config.concurrency - this.activeJobs.size;
     if (availableSlots <= 0) return;
 

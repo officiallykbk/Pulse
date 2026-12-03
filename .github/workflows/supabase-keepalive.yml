@@ -1,0 +1,52 @@
+name: Supabase Keepalive
+
+on:
+  schedule:
+    # Runs at 09:00 UTC every 3 days (well inside Supabase's 7-day inactivity pause window)
+    - cron: '0 9 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-keepalive
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate required secrets
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "Error: Set SUPABASE_URL and SUPABASE_ANON_KEY in repository GitHub Actions secrets." >&2
+            exit 1
+          fi
+
+      - name: Ping Supabase keepalive Edge Function
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          KEEPALIVE_SECRET: ${{ secrets.KEEPALIVE_SECRET }}
+        run: |
+          ENDPOINT="${SUPABASE_URL%/}/functions/v1/keepalive"
+          HEADERS=(
+            -H "apikey: ${SUPABASE_ANON_KEY}"
+            -H "Authorization: Bearer ${SUPABASE_ANON_KEY}"
+            -H "Content-Type: application/json"
+          )
+          if [ -n "$KEEPALIVE_SECRET" ]; then
+            HEADERS+=(-H "x-keepalive-token: ${KEEPALIVE_SECRET}")
+          fi
+
+          curl --silent --show-error --fail-with-body \
+            --retry 3 --retry-delay 10 --max-time 30 \
+            -X POST "$ENDPOINT" \
+            "${HEADERS[@]}" \
+            -d '{}'
+          echo ""

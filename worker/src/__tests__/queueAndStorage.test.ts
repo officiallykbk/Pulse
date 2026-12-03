@@ -232,5 +232,53 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
       const claimed = await queue.claimNextJob();
       expect(claimed).toBeNull();
     });
+
+    it('marks transcoded jobs as pending_review with is_active=false so unreviewed videos never enter the feed', async () => {
+      const updatePayloadSpy = vi.fn().mockReturnValue({
+        eq: vi.fn().mockResolvedValue({ error: null }),
+      });
+      mockSupabase.from.mockImplementation((table: string) => {
+        if (table === 'videos') {
+          return { update: updatePayloadSpy };
+        }
+        return {};
+      });
+
+      const queue = new JobQueue({ ...config, tempDir: tempTestDir });
+      // Stub internal download, transcode, and storage steps to isolate DB state transition
+      const internalQueue = queue as unknown as {
+        storage: {
+          downloadRawVideo: ReturnType<typeof vi.fn>;
+          uploadTranscodedAssets: ReturnType<typeof vi.fn>;
+        };
+        transcoder: { processVideo: ReturnType<typeof vi.fn> };
+      };
+      internalQueue.storage.downloadRawVideo = vi.fn().mockResolvedValue(undefined);
+      internalQueue.transcoder.processVideo = vi.fn().mockResolvedValue({
+        duration: 14,
+        dimensions: { width: 720, height: 1280, aspectRatio: '9:16' },
+        variants: [{ name: '360p' }, { name: '720p' }],
+      });
+      internalQueue.storage.uploadTranscodedAssets = vi.fn().mockResolvedValue({
+        masterM3u8Url: 'restricted/vid-review-1/master.m3u8',
+        posterUrl: 'restricted/vid-review-1/poster.webp',
+      });
+
+      await queue.processJob({
+        id: 'vid-review-1',
+        title: 'Creator Upload',
+        video_url: 'raw/vid-review-1.mp4',
+        status: 'processing',
+        visibility: 'age_restricted',
+      });
+
+      expect(updatePayloadSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'pending_review',
+          is_active: false,
+          duration_seconds: 14,
+        })
+      );
+    });
   });
 });
