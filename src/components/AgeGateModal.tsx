@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalNavigation } from '@/hooks/useModalNavigation';
 import { ShieldCheck, X, AlertCircle, Loader2 } from 'lucide-react';
 import { ageVerificationService } from '@/services/ageVerification';
 
@@ -11,12 +13,14 @@ export interface AgeGateModalProps {
 
 export function AgeGateModal({
   open,
-  onClose,
+  onClose: onDismiss,
   onVerified,
   contentTitle,
 }: AgeGateModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onClose = useModalNavigation(open, onDismiss, dialogRef);
 
   if (!open) return null;
 
@@ -35,14 +39,15 @@ export function AgeGateModal({
     }
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
+      ref={dialogRef}
       aria-modal="true"
       aria-labelledby="age-gate-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in"
     >
-      <div className="relative w-full max-w-[340px] bg-[#141414] border border-white/10 rounded-2xl p-5 shadow-2xl text-white text-center">
+      <div className="relative max-h-[90dvh] w-full max-w-[340px] overflow-y-auto overscroll-y-contain rounded-2xl border border-white/10 bg-[#141414] p-5 text-center text-white shadow-2xl">
         {/* Close Button */}
         <button
           onClick={onClose}
@@ -106,6 +111,6 @@ export function AgeGateModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>, document.body
   );
 }

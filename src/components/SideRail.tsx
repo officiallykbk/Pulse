@@ -1,13 +1,13 @@
 import { Home, Upload, User } from 'lucide-react';
-import type { View } from '@/components/BottomNav';
+import type { MainView, View } from '@/hooks/useNavigation';
 
 interface SideRailProps {
   activeView: View;
-  onChange: (view: View) => void;
+  onChange: (view: MainView) => void;
   disabled?: boolean;
 }
 
-const ITEMS: { view: View; icon: typeof Home; label: string }[] = [
+const ITEMS: { view: MainView; icon: typeof Home; label: string }[] = [
   { view: 'home', icon: Home, label: 'Feed' },
   { view: 'upload', icon: Upload, label: 'Upload' },
   { view: 'profile', icon: User, label: 'Profile' },

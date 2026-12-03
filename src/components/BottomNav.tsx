@@ -1,15 +1,15 @@
 import { Home, Upload, User } from 'lucide-react';
-
-export type View = 'home' | 'upload' | 'profile' | 'search' | 'settings' | 'support' | 'editProfile' | 'admin' | 'terms' | 'privacy';
+import type { MainView, View } from '@/hooks/useNavigation';
+export type { View } from '@/hooks/useNavigation';
 
 interface BottomNavProps {
   activeView: View;
-  onChange: (view: View) => void;
+  onChange: (view: MainView) => void;
   disabled?: boolean;
 }
 
 export function BottomNav({ activeView, onChange, disabled }: BottomNavProps) {
-  const items: { view: View; icon: typeof Home; label: string }[] = [
+  const items: { view: MainView; icon: typeof Home; label: string }[] = [
     { view: 'home', icon: Home, label: 'Feed' },
     { view: 'upload', icon: Upload, label: 'Upload' },
     { view: 'profile', icon: User, label: 'Profile' },

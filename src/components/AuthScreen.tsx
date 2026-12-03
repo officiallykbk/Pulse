@@ -1,33 +1,56 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Mail, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { trackFunnelEvent } from '@/lib/funnelTelemetry';
+import { useModalNavigation } from '@/hooks/useModalNavigation';
 
 interface AuthScreenProps {
   open: boolean;
   onClose: () => void;
-  onSignIn: (email: string, password: string) => Promise<{ error: string | null }>;
-  onSignUp: (email: string, password: string) => Promise<{ error: string | null }>;
+  onAuthenticated?: () => void;
+  reason?: string;
+  onSignIn: (email: string, password: string) => Promise<{ error: string | null; authenticated?: boolean }>;
+  onSignUp: (email: string, password: string) => Promise<{ error: string | null; authenticated?: boolean }>;
 }
 
-export function AuthScreen({ open, onClose, onSignIn, onSignUp }: AuthScreenProps) {
+export function AuthScreen({ open, onClose: onDismiss, onAuthenticated, reason, onSignIn, onSignUp }: AuthScreenProps) {
   const [mode, setMode] = useState<'signin' | 'signup'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const requestVersion = useRef(0);
+  const onClose = useModalNavigation(open, () => {
+    requestVersion.current += 1;
+    onDismiss();
+  }, dialogRef);
+  useEffect(() => {
+    requestVersion.current += 1;
+    setLoading(false);
+    setError(null);
+    if (!open) setPassword('');
+    return () => { requestVersion.current += 1; };
+  }, [open]);
 
   if (!open) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    const version = requestVersion.current;
     setLoading(true);
     setError(null);
     if (mode === 'signup') {
       trackFunnelEvent('signup_started');
     }
     const fn = mode === 'signin' ? onSignIn : onSignUp;
-    const { error: err } = await fn(email, password);
+    let err: string | null;
+    let authenticated: boolean | undefined;
+    try { ({ error: err, authenticated } = await fn(email, password)); }
+    catch { err = 'Could not sign in. Check your connection and try again.'; }
+    if (version !== requestVersion.current) return;
     setLoading(false);
     if (err) {
       setError(err);
@@ -35,6 +58,9 @@ export function AuthScreen({ open, onClose, onSignIn, onSignUp }: AuthScreenProp
       if (mode === 'signup' && /already exists|already registered/i.test(err)) {
         setMode('signin');
       }
+    } else if (authenticated === false) {
+      setError('Check your email to confirm your account, then sign in to continue.');
+      setMode('signin');
     } else {
       if (mode === 'signup') {
         trackFunnelEvent('signup_completed');
@@ -42,25 +68,27 @@ export function AuthScreen({ open, onClose, onSignIn, onSignUp }: AuthScreenProp
       } else {
         toast.success('Welcome back to Pulse');
       }
-      onClose();
+      await onClose();
+      onAuthenticated?.();
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm">
-      <div className="relative w-full max-w-sm rounded-card bg-surface-raised p-6 mx-4">
+  return createPortal(
+    <div className="fixed inset-0 z-[140] flex items-center justify-center bg-black/80 backdrop-blur-sm">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="auth-title" className="relative mx-4 max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-y-contain rounded-card bg-surface-raised p-6">
         <button
           onClick={onClose}
+          aria-label="Close sign-in"
           className="absolute right-4 top-4 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white/60 transition-colors hover:bg-white/20"
         >
           <X className="h-5 w-5" />
         </button>
 
-        <h2 className="mb-1 text-xl font-bold text-white">
+        <h2 id="auth-title" className="mb-1 text-xl font-bold text-white">
           {mode === 'signin' ? 'Welcome Back' : 'Create Account'}
         </h2>
         <p className="mb-6 text-sm text-white/50">
-          {mode === 'signin' ? 'Sign in to reduce ads' : 'Register for fewer ads and upload videos'}
+          {reason ?? (mode === 'signin' ? 'Sign in to reduce ads' : 'Register for fewer ads and upload videos')}
         </p>
 
         {error && (
@@ -109,6 +137,7 @@ export function AuthScreen({ open, onClose, onSignIn, onSignUp }: AuthScreenProp
         </form>
 
         <button
+          disabled={loading}
           onClick={() => {
             setMode(mode === 'signin' ? 'signup' : 'signin');
             setError(null);
@@ -118,6 +147,6 @@ export function AuthScreen({ open, onClose, onSignIn, onSignUp }: AuthScreenProp
           {mode === 'signin' ? "Don't have an account? Sign up" : 'Already have an account? Sign in'}
         </button>
       </div>
-    </div>
+    </div>, document.body
   );
 }

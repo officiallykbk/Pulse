@@ -1,4 +1,4 @@
-import { Search, Crown } from 'lucide-react';
+import { ArrowLeft, Search, Crown } from 'lucide-react';
 import type { UserTier } from '@/types';
 import { APP_IDENTITY } from '@/config/appIdentity';
 
@@ -8,9 +8,11 @@ interface TopBarProps {
   onSearch: () => void;
   disabled?: boolean;
   hideUpgrade?: boolean;
+  onBack?: () => void;
+  backLabel?: string;
 }
 
-export function TopBar({ tier, onUpgrade, onSearch, disabled, hideUpgrade }: TopBarProps) {
+export function TopBar({ tier, onUpgrade, onSearch, disabled, hideUpgrade, onBack, backLabel = 'Go back' }: TopBarProps) {
   return (
     <div
       className={`top-bar absolute left-0 right-0 top-0 z-40 flex items-center justify-between bg-gradient-to-b from-black/65 via-black/25 to-transparent px-3.5 pb-3 transition-opacity duration-300 ${
@@ -19,7 +21,18 @@ export function TopBar({ tier, onUpgrade, onSearch, disabled, hideUpgrade }: Top
       style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
       aria-disabled={disabled}
     >
-      <div className="flex items-center gap-2">
+      {onBack ? (
+        <button
+          type="button"
+          onClick={onBack}
+          disabled={disabled}
+          aria-label={backLabel}
+          className="mr-2 flex min-h-11 min-w-11 max-w-[60%] items-center gap-2 rounded-full border border-white/15 bg-black/60 px-3 text-sm font-semibold text-white backdrop-blur-md disabled:opacity-40"
+        >
+          <ArrowLeft className="h-5 w-5 shrink-0" />
+          <span className="truncate">{backLabel}</span>
+        </button>
+      ) : <div className="flex items-center gap-2">
         <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent shadow-[0_2px_10px_rgba(229,9,20,0.35)]">
           <span className="text-xs font-black tracking-tight text-white">{APP_IDENTITY.logo.symbol}</span>
         </div>
@@ -38,10 +51,10 @@ export function TopBar({ tier, onUpgrade, onSearch, disabled, hideUpgrade }: Top
             <span>PRO</span>
           </span>
         )}
-      </div>
+      </div>}
 
       <div className="flex items-center gap-2">
-        {tier !== 'pro' && !hideUpgrade && (
+        {tier !== 'pro' && !hideUpgrade && !onBack && (
           <button
             onClick={onUpgrade}
             disabled={disabled}

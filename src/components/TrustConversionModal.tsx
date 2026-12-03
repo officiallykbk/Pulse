@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
+import { useModalNavigation } from '@/hooks/useModalNavigation';
 import { Bookmark, Clock, Upload, Sparkles, X } from 'lucide-react';
 import { trackFunnelEvent } from '@/lib/funnelTelemetry';
 
@@ -62,9 +64,11 @@ const INTENT_MAP: Record<AuthIntent, IntentContent> = {
 export function TrustConversionModal({
   open,
   intent = 'default',
-  onClose,
+  onClose: onDismiss,
   onContinueToAuth,
 }: TrustConversionModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const onClose = useModalNavigation(open, onDismiss, dialogRef);
   useEffect(() => {
     if (open) {
       trackFunnelEvent('auth_modal_shown', { intent });
@@ -76,10 +80,10 @@ export function TrustConversionModal({
   const content = INTENT_MAP[intent] || INTENT_MAP.default;
   const IconComponent = content.icon;
 
-  const handleAction = () => {
+  const handleAction = async () => {
     trackFunnelEvent('signup_started', { intent });
+    await onClose();
     onContinueToAuth(intent);
-    onClose();
   };
 
   const handleClose = () => {
@@ -87,14 +91,15 @@ export function TrustConversionModal({
     onClose();
   };
 
-  return (
+  return createPortal(
     <div
       role="dialog"
+      ref={dialogRef}
       aria-modal="true"
       aria-labelledby="conversion-modal-title"
       className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fade-in"
     >
-      <div className="relative w-full max-w-sm bg-[#121212] border border-neutral-800 rounded-2xl p-6 shadow-2xl text-white">
+      <div className="relative max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-y-contain rounded-2xl border border-neutral-800 bg-[#121212] p-6 text-white shadow-2xl">
         {/* Close Button */}
         <button
           onClick={handleClose}
@@ -146,6 +151,6 @@ export function TrustConversionModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>, document.body
   );
 }

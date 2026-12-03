@@ -6,6 +6,10 @@ import { SupportScreen } from '@/components/SupportScreen';
 import { ProUpgradeModal } from '@/components/ProUpgradeModal';
 import { VideoOptionsSheet } from '@/components/VideoOptionsSheet';
 import { TopBar } from '@/components/TopBar';
+import { CreatorChannelScreen } from '@/components/CreatorChannelScreen';
+import { TermsScreen } from '@/components/TermsScreen';
+import { PrivacyScreen } from '@/components/PrivacyScreen';
+import { SafetyCenterScreen } from '@/components/SafetyCenterScreen';
 import { makeVideo } from '@/test/helpers';
 import { APP_IDENTITY } from '@/config/appIdentity';
 
@@ -14,40 +18,51 @@ const state = vi.hoisted(() => ({
   reportInserts: [] as Array<Record<string, unknown>>,
 }));
 
-vi.mock('@/services/supabase', () => ({
-  supabase: {
-    auth: {
-      getUser: vi.fn(async () => ({ data: { user: { id: 'user-1', email: 'a@b.c' } }, error: null })),
-      getSession: vi.fn(async () => ({ data: { session: { access_token: 't' } }, error: null })),
-      onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
-      signOut: vi.fn(async () => ({ error: null })),
+vi.mock('@/services/supabase', () => {
+  const from = (table: string) => {
+    const builder = {
+      select: () => builder,
+      eq: () => builder,
+      in: () => builder,
+      order: () => builder,
+      limit: () => builder,
+      insert: (payload: Record<string, unknown>) => {
+        if (table === 'feedback') state.feedbackInserts.push(payload);
+        if (table === 'reports') state.reportInserts.push(payload);
+        return {
+          then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
+        };
+      },
+      delete: () => builder,
+      maybeSingle: async () => ({ data: null, error: null }),
+      single: () => builder,
+      then: (resolve: (v: unknown) => void) => resolve({ data: null, count: 0, error: null }),
+    };
+    return builder;
+  };
+
+  return {
+    supabase: {
+      auth: {
+        getUser: vi.fn(async () => ({ data: { user: { id: 'user-1', email: 'a@b.c' } }, error: null })),
+        getSession: vi.fn(async () => ({ data: { session: { access_token: 't' } }, error: null })),
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+        signOut: vi.fn(async () => ({ error: null })),
+      },
+      from,
+      rpc: vi.fn(async () => ({ data: null, error: null })),
+      storage: {
+        from: () => ({
+          upload: vi.fn(async () => ({ data: { path: 'p' }, error: null })),
+          getPublicUrl: (path: string) => ({ data: { publicUrl: `https://s/${path}` } }),
+        }),
+      },
     },
-    from: (table: string) => {
-      const builder = {
-        select: () => builder,
-        eq: () => builder,
-        insert: (payload: Record<string, unknown>) => {
-          if (table === 'feedback') state.feedbackInserts.push(payload);
-          if (table === 'reports') state.reportInserts.push(payload);
-          return {
-            then: (resolve: (v: unknown) => void) => resolve({ data: null, error: null }),
-          };
-        },
-        delete: () => builder,
-        maybeSingle: async () => ({ data: null, error: null }),
-        single: () => builder,
-      };
-      return builder;
+    publicSupabase: {
+      from,
     },
-    rpc: vi.fn(async () => ({ data: null, error: null })),
-    storage: {
-      from: () => ({
-        upload: vi.fn(async () => ({ data: { path: 'p' }, error: null })),
-        getPublicUrl: (path: string) => ({ data: { publicUrl: `https://s/${path}` } }),
-      }),
-    },
-  },
-}));
+  };
+});
 
 // ---------- SettingsScreen ----------
 
@@ -151,6 +166,27 @@ describe('SupportScreen', () => {
   });
 });
 
+// ---------- SafetyCenterScreen ----------
+
+describe('SafetyCenterScreen', () => {
+  it('shows locally saved report references and privacy assurance', async () => {
+    localStorage.setItem(APP_IDENTITY.storageKeys.safetyReceipts, JSON.stringify([
+      {
+        reference: 'PS-LOCAL0001',
+        targetType: 'video',
+        category: 'non_consensual_content',
+        submittedAt: '2026-11-21T08:00:00Z',
+      },
+    ]));
+
+    render(<SafetyCenterScreen onBack={vi.fn()} />);
+
+    expect(await screen.findByText('PS-LOCAL0001')).toBeInTheDocument();
+    expect(screen.getByText('Non-consensual content')).toBeInTheDocument();
+    expect(screen.getByText('Your report is private')).toBeInTheDocument();
+  });
+});
+
 // ---------- ProUpgradeModal ----------
 
 describe('ProUpgradeModal', () => {
@@ -200,21 +236,28 @@ describe('VideoOptionsSheet report flow', () => {
     onClose: vi.fn(),
     onSave: vi.fn(),
     onShare: vi.fn(),
-    onReport: vi.fn(),
   };
 
   beforeEach(() => {
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     state.reportInserts = [];
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({
+        success: true,
+        reportId: 'report-video-1',
+        reference: 'PS-VIDEO0001',
+      }), { status: 201 })
+    );
   });
 
   it('lists report reasons after opening the report menu', async () => {
     const user = userEvent.setup();
     render(<VideoOptionsSheet {...baseProps} />);
     await user.click(screen.getByText('Report video'));
-    expect(screen.getByText('Why are you reporting this video?')).toBeInTheDocument();
-    expect(screen.getByText('Inappropriate content')).toBeInTheDocument();
-    expect(screen.getByText('Copyright violation')).toBeInTheDocument();
+    expect(screen.getByText('Report this video')).toBeInTheDocument();
+    expect(screen.getByText('Non-consensual content')).toBeInTheDocument();
+    expect(screen.getByText('Copyright')).toBeInTheDocument();
   });
 
   it('keeps save and share actions inside the options sheet', async () => {
@@ -234,22 +277,45 @@ describe('VideoOptionsSheet report flow', () => {
     expect(await navigator.clipboard.readText()).toBe(baseProps.shareUrl);
   });
 
-  it('submits the chosen reason and closes', async () => {
+  it('submits the chosen reason through the shared safety intake', async () => {
     const user = userEvent.setup();
     render(<VideoOptionsSheet {...baseProps} />);
     await user.click(screen.getByText('Report video'));
-    await user.click(screen.getByText('Spam or misleading'));
-    expect(baseProps.onReport).toHaveBeenCalledWith('spam');
-    expect(baseProps.onClose).toHaveBeenCalled();
+    await user.click(screen.getByText('Spam or misleading content'));
+    await user.click(screen.getByRole('button', { name: 'Submit report' }));
+    expect(await screen.findByText('Report received')).toBeInTheDocument();
+    const request = vi.mocked(globalThis.fetch).mock.calls[0]?.[1];
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      target: { type: 'video', id: baseProps.video.id },
+      category: 'spam_misleading',
+      source: 'video_options',
+    });
   });
 
-  it('can go back from the reason list without reporting', async () => {
+  it('can change the selected reason without submitting', async () => {
     const user = userEvent.setup();
     render(<VideoOptionsSheet {...baseProps} />);
     await user.click(screen.getByText('Report video'));
-    await user.click(screen.getByText('Back'));
-    expect(baseProps.onReport).not.toHaveBeenCalled();
-    expect(screen.getByText('Report video')).toBeInTheDocument();
+    await user.click(screen.getByText('Copyright'));
+    await user.click(screen.getByText('Change reason'));
+    expect(screen.getByText('Non-consensual content')).toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('captures risk flags for non-consensual content', async () => {
+    const user = userEvent.setup();
+    render(<VideoOptionsSheet {...baseProps} />);
+    await user.click(screen.getByText('Report video'));
+    await user.click(screen.getByText('Non-consensual content'));
+    await user.click(screen.getByLabelText('This content involves me'));
+    await user.click(screen.getByLabelText('A child may be involved'));
+    await user.click(screen.getByRole('button', { name: 'Submit report' }));
+
+    const request = vi.mocked(globalThis.fetch).mock.calls[0]?.[1];
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      category: 'non_consensual_content',
+      flags: { involvesReporter: true, childMayBeInvolved: true },
+    });
   });
 
   it('renders nothing when closed', () => {
@@ -285,5 +351,97 @@ describe('TopBar', () => {
     render(<TopBar tier="free" onUpgrade={vi.fn()} onSearch={vi.fn()} hideUpgrade />);
 
     expect(screen.queryByRole('button', { name: 'Go Pro' })).not.toBeInTheDocument();
+  });
+});
+
+// ---------- CreatorChannelScreen ----------
+
+describe('CreatorChannelScreen', () => {
+  it('renders public channel info, videos grid, and plays a selected video', async () => {
+    const user = userEvent.setup();
+    const onPlayVideo = vi.fn();
+    const onBack = vi.fn();
+    const video = makeVideo({
+      id: 'v-chan-1',
+      title: 'Accra Night Vibes',
+      uploader_id: 'creator-42',
+      like_count: 120,
+      view_count: 3400,
+    });
+
+    render(
+      <CreatorChannelScreen
+        creator={{ id: 'creator-42', display_name: 'Nana Yaw', avatar_url: null }}
+        currentUserId="viewer-1"
+        tier="free"
+        feedVideos={[video]}
+        onBack={onBack}
+        onPlayVideo={onPlayVideo}
+        onRequireAuth={vi.fn()}
+      />
+    );
+
+    expect(screen.getByRole('heading', { name: '@Nana Yaw' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Follow @Nana Yaw' })).toBeInTheDocument();
+
+    const videoTile = await screen.findByRole('listitem', { name: 'Play Accra Night Vibes' });
+    await user.click(videoTile);
+    expect(onPlayVideo).toHaveBeenCalledWith(expect.objectContaining({ id: 'v-chan-1' }), [expect.objectContaining({ id: 'v-chan-1' })]);
+
+    await user.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+
+  it('allows a viewer to report a creator profile through the shared flow', async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ success: true, reference: 'PS-PROFILE01' }), { status: 201 })
+    );
+    const user = userEvent.setup();
+    render(
+      <CreatorChannelScreen
+        creator={{ id: 'creator-42', display_name: 'Nana Yaw', avatar_url: null }}
+        currentUserId="viewer-1"
+        tier="free"
+        feedVideos={[]}
+        onBack={vi.fn()}
+        onPlayVideo={vi.fn()}
+        onRequireAuth={vi.fn()}
+      />
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Report @Nana Yaw' }));
+    await user.click(screen.getByText('Impersonation or scam'));
+    await user.click(screen.getByRole('button', { name: 'Submit report' }));
+    expect(await screen.findByText('PS-PROFILE01')).toBeInTheDocument();
+
+    const request = vi.mocked(globalThis.fetch).mock.calls[0]?.[1];
+    expect(JSON.parse(String(request?.body))).toMatchObject({
+      target: { type: 'profile', id: 'creator-42' },
+      category: 'impersonation_scam',
+      source: 'profile_menu',
+    });
+  });
+
+  it('ensures full-page screens have scrollable root containers inside the fixed device shell', () => {
+    const { container: settingsContainer } = render(
+      <SettingsScreen
+        tier="free"
+        onBack={vi.fn()}
+        onRequireAuth={vi.fn()}
+        onSignOut={vi.fn()}
+        onDeleted={vi.fn()}
+      />
+    );
+    expect(settingsContainer.firstElementChild).toHaveClass('h-full', 'overflow-y-auto');
+
+    const { container: supportContainer } = render(<SupportScreen onBack={vi.fn()} />);
+    expect(supportContainer.firstElementChild).toHaveClass('h-full', 'overflow-y-auto');
+
+    const { container: termsContainer } = render(<TermsScreen onBack={vi.fn()} />);
+    expect(termsContainer.firstElementChild).toHaveClass('h-full', 'overflow-y-auto');
+
+    const { container: privacyContainer } = render(<PrivacyScreen onBack={vi.fn()} />);
+    expect(privacyContainer.firstElementChild).toHaveClass('h-full', 'overflow-y-auto');
   });
 });

@@ -1,5 +1,6 @@
 import { supabase } from '@/services/supabase';
 import type { Video, Comment, Profile } from '@/types';
+import type { SafetyCategory, SafetyReportSource, SafetyTargetType } from '@/types/safety';
 
 export interface PendingVideo extends Video {
   uploader?: {
@@ -17,6 +18,22 @@ export interface ModerationComment extends Comment {
   video_title?: string;
 }
 
+export interface SafetyReportRecord {
+  id: string;
+  public_reference: string | null;
+  target_type: SafetyTargetType | null;
+  target_id: string | null;
+  category_code: SafetyCategory | null;
+  reason: string;
+  details: string | null;
+  source: SafetyReportSource | null;
+  priority: 'P0' | 'P1' | 'P2' | 'P3' | null;
+  status: string;
+  is_anonymous: boolean;
+  case_id: string | null;
+  created_at: string;
+}
+
 export const STANDARD_CATEGORIES = [
   'Entertainment',
   'Music',
@@ -29,6 +46,59 @@ export const STANDARD_CATEGORIES = [
 ] as const;
 
 export type VideoCategory = (typeof STANDARD_CATEGORIES)[number];
+
+/** Fetch the oldest urgent and open safety reports first. */
+export async function getSafetyReports(limit = 80): Promise<SafetyReportRecord[]> {
+  const { data, error } = await supabase
+    .from('reports')
+    .select(`
+      id,
+      public_reference,
+      target_type,
+      target_id,
+      category_code,
+      reason,
+      details,
+      source,
+      priority,
+      status,
+      is_anonymous,
+      case_id,
+      created_at
+    `)
+    .order('priority', { ascending: true })
+    .order('created_at', { ascending: true })
+    .limit(limit);
+
+  if (error) throw new Error(`Failed to fetch safety reports: ${error.message}`);
+  return (data ?? []) as SafetyReportRecord[];
+}
+
+/** Record a basic review outcome; richer enforcement is added in the next safety phase. */
+export async function updateSafetyReportStatus(
+  reportId: string,
+  caseId: string | null,
+  status: 'reviewed' | 'dismissed'
+): Promise<void> {
+  const { error } = await supabase
+    .from('reports')
+    .update({ status })
+    .eq('id', reportId);
+
+  if (error) throw new Error(`Failed to update safety report: ${error.message}`);
+  if (!caseId) return;
+
+  const { error: caseError } = await supabase
+    .from('safety_cases')
+    .update({
+      status: status === 'dismissed' ? 'dismissed' : 'resolved',
+      resolved_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', caseId);
+
+  if (caseError) throw new Error(`Report updated, but case update failed: ${caseError.message}`);
+}
 
 export const REJECTION_REASON_PRESETS = [
   'Inappropriate or explicit content',

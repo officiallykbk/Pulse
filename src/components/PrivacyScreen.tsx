@@ -8,7 +8,7 @@ interface PrivacyScreenProps {
 export function PrivacyScreen({ onBack }: PrivacyScreenProps) {
   return (
     <div
-      className="min-h-full bg-black px-4 pb-24 text-white"
+      className="h-full overflow-y-auto overscroll-y-contain bg-black px-4 pb-24 text-white"
       style={{ paddingTop: 'max(1.5rem, env(safe-area-inset-top))' }}
     >
       <div className="mx-auto max-w-sm">

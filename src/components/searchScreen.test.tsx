@@ -49,7 +49,7 @@ describe('SearchScreen', () => {
     }));
     expect(screen.getAllByRole('button').map((button) => button.textContent).join(' ')).toContain('Second match');
     await user.click(screen.getByRole('button', { name: /First match/ }));
-    expect(onPlayVideo).toHaveBeenCalledWith(first);
+    expect(onPlayVideo).toHaveBeenCalledWith(first, [second, first]);
   });
 
   it('shows a no-results message for a successful empty search', async () => {

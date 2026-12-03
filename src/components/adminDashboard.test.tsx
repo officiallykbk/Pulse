@@ -43,6 +43,24 @@ vi.mock('@/services/adminModeration', async (importOriginal) => {
         created_at: '2026-10-27T10:00:00Z',
       },
     ]),
+    getSafetyReports: vi.fn().mockResolvedValue([
+      {
+        id: 'report-1',
+        public_reference: 'PS-REPORT001',
+        target_type: 'video',
+        target_id: 'pending-vid-1',
+        category_code: 'non_consensual_content',
+        reason: 'non_consensual_content',
+        details: 'This content involves the reporter.',
+        source: 'video_options',
+        priority: 'P1',
+        status: 'open',
+        is_anonymous: false,
+        case_id: 'case-1',
+        created_at: '2026-11-21T07:00:00Z',
+      },
+    ]),
+    updateSafetyReportStatus: vi.fn().mockResolvedValue(undefined),
     getVideosForModeration: vi.fn().mockResolvedValue([
       {
         id: 'pending-vid-1',
@@ -115,6 +133,23 @@ describe('AdminDashboard Component', () => {
         uploader_id: 'user-creator',
         uploader: { display_name: 'Kwame', avatar_url: null },
         created_at: '2026-10-27T10:00:00Z',
+      },
+    ]);
+    (moderationService.getSafetyReports as ReturnType<typeof vi.fn>).mockResolvedValue([
+      {
+        id: 'report-1',
+        public_reference: 'PS-REPORT001',
+        target_type: 'video',
+        target_id: 'pending-vid-1',
+        category_code: 'non_consensual_content',
+        reason: 'non_consensual_content',
+        details: 'This content involves the reporter.',
+        source: 'video_options',
+        priority: 'P1',
+        status: 'open',
+        is_anonymous: false,
+        case_id: 'case-1',
+        created_at: '2026-11-21T07:00:00Z',
       },
     ]);
     (moderationService.getRecentComments as ReturnType<typeof vi.fn>).mockResolvedValue([
@@ -192,6 +227,25 @@ describe('AdminDashboard Component', () => {
 
     await waitFor(() => {
       expect(moderationService.deleteCommentAsAdmin).toHaveBeenCalledWith('com-1');
+    });
+  });
+
+  it('loads safety reports and records a review outcome', async () => {
+    render(<AdminDashboard onBack={vi.fn()} />);
+
+    await screen.findByText('Hiplife Beats Freestyle');
+    fireEvent.click(screen.getByRole('button', { name: /Reports/i }));
+
+    expect(await screen.findByText('Non-consensual content')).toBeInTheDocument();
+    expect(screen.getByText(/PS-REPORT001/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Mark reviewed/i }));
+
+    await waitFor(() => {
+      expect(moderationService.updateSafetyReportStatus).toHaveBeenCalledWith(
+        'report-1',
+        'case-1',
+        'reviewed'
+      );
     });
   });
 

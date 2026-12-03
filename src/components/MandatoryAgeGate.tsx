@@ -45,7 +45,7 @@ export function MandatoryAgeGate({ onConfirmed, forceShowForTesting }: Mandatory
       aria-labelledby="age-gate-heading"
       className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md select-none"
     >
-      <div className="relative w-full max-w-[340px] rounded-2xl bg-[#141414] border border-white/10 p-5 shadow-2xl text-white text-center">
+      <div className="relative max-h-[90dvh] w-full max-w-[340px] overflow-y-auto overscroll-y-contain rounded-2xl border border-white/10 bg-[#141414] p-5 text-center text-white shadow-2xl">
         {viewState === 'prompt' ? (
           <>
             <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-accent/15 text-accent ring-1 ring-accent/30">

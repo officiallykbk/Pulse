@@ -48,7 +48,7 @@ describe('AgeGateModal Component', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByLabelText('Close'));
-    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('submits affirmative declaration and triggers onVerified and onClose upon success', async () => {

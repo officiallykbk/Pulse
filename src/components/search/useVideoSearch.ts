@@ -1,0 +1,127 @@
+import { useState, useCallback, useEffect } from 'react';
+import { supabase, publicSupabase } from '@/services/supabase';
+import type { Video } from '@/types';
+
+interface SearchMatch {
+  id: string;
+  relevance: number;
+}
+
+export function useVideoSearch() {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState<Video[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [searched, setSearched] = useState(false);
+  const [searchError, setSearchError] = useState(false);
+
+  const clearSearch = useCallback(() => {
+    setQuery('');
+    setResults([]);
+    setSearched(false);
+    setSearchError(false);
+  }, []);
+
+  const performSearch = useCallback(async (q: string, signal: AbortSignal) => {
+    const trimmed = q.trim().replace(/[%_(),]/g, ' ').trim();
+    if (!trimmed) {
+      setResults([]);
+      setSearched(false);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setSearched(true);
+    setSearchError(false);
+
+    try {
+      let matches: SearchMatch[] = [];
+      const { data: rawMatches, error: rpcError } = await supabase
+        .rpc('search_public_videos', { search_query: trimmed, result_limit: 30 })
+        .abortSignal(signal);
+
+      if (rpcError || !rawMatches) {
+        // Fallback for unmigrated database without search_public_videos RPC
+        const { data: textMatches } = await publicSupabase
+          .from('videos')
+          .select('id')
+          .eq('is_active', true)
+          .or(`title.ilike.%${trimmed}%,description.ilike.%${trimmed}%`)
+          .limit(30)
+          .abortSignal(signal);
+        matches = (textMatches ?? []).map((m, idx) => ({ id: m.id, relevance: 30 - idx }));
+      } else {
+        matches = rawMatches as SearchMatch[];
+      }
+
+      if (signal.aborted) return;
+      if (!matches.length) {
+        setResults([]);
+        return;
+      }
+
+      const { data: initialData, error: selectError } = await supabase
+        .from('videos')
+        .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at')
+        .in('id', matches.map((match) => match.id))
+        .eq('is_active', true)
+        .in('status', ['published', 'ready'])
+        .in('visibility', ['public', 'age_restricted'])
+        .abortSignal(signal);
+
+      let data = initialData;
+
+      if (selectError && (selectError.code === '42703' || selectError.message?.toLowerCase().includes('status') || selectError.message?.toLowerCase().includes('visibility'))) {
+        const fallback = await supabase
+          .from('videos')
+          .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, view_count, like_count, comment_count, share_count, created_at')
+          .in('id', matches.map((match) => match.id))
+          .eq('is_active', true)
+          .abortSignal(signal);
+        data = (fallback.data ?? []).map((v) => ({
+          ...v,
+          status: 'published' as const,
+          visibility: 'public' as const,
+        }));
+      }
+
+      if (signal.aborted) return;
+      const videosById = new Map((data ?? []).map((video) => [video.id, video]));
+      setResults(matches.map((match) => videosById.get(match.id)).filter((video): video is NonNullable<typeof video> => Boolean(video)));
+    } catch {
+      if (!signal.aborted) {
+        setResults([]);
+        setSearchError(true);
+      }
+    } finally {
+      if (!signal.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => {
+      if (query.trim()) {
+        performSearch(query, controller.signal);
+      } else {
+        setResults([]);
+        setSearched(false);
+        setSearchError(false);
+        setLoading(false);
+      }
+    }, 300);
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [query, performSearch]);
+
+  return {
+    query,
+    setQuery,
+    results,
+    loading,
+    searched,
+    searchError,
+    clearSearch,
+  };
+}

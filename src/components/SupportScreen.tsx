@@ -71,7 +71,10 @@ export function SupportScreen({ onBack }: SupportScreenProps) {
   ];
 
   return (
-    <div className="min-h-full bg-black px-4 pb-24" style={{ paddingTop: 'max(1.5rem, env(safe-area-inset-top))' }}>
+    <div
+      className="h-full overflow-y-auto overscroll-y-contain bg-black px-4 pb-24"
+      style={{ paddingTop: 'max(1.5rem, env(safe-area-inset-top))' }}
+    >
       <div className="mx-auto max-w-sm">
         <div className="mb-6 flex items-center gap-3">
           <button
