@@ -1,0 +1,348 @@
+import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertTriangle, Eye, EyeOff, Film, Loader2, Pencil, Trash2, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { useModalNavigation } from '@/hooks/useModalNavigation';
+import { resolveMediaUrl } from '@/lib/mediaUrl';
+import {
+  setVideoVisibility,
+  updateVideoDetails,
+  deleteVideoAsCreator,
+} from '@/services/creatorVideoService';
+import type { Video } from '@/types';
+
+interface CreatorVideoManageModalProps {
+  video: Video | null;
+  open: boolean;
+  onClose: () => void;
+  onVideoUpdated?: (updated: Video) => void;
+  onVideoDeleted?: (videoId: string) => void;
+}
+
+type ViewMode = 'menu' | 'edit' | 'confirm_delete';
+
+/** Bottom sheet modal allowing creators to hide, edit, or delete their uploaded videos. */
+export function CreatorVideoManageModal({
+  video,
+  open,
+  onClose,
+  onVideoUpdated,
+  onVideoDeleted,
+}: CreatorVideoManageModalProps) {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const close = useModalNavigation(open && Boolean(video), onClose, dialogRef);
+
+  const [mode, setMode] = useState<ViewMode>('menu');
+  const [loading, setLoading] = useState(false);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+
+  useEffect(() => {
+    if (video) {
+      setEditTitle(video.title);
+      setEditDescription(video.description || '');
+      setMode('menu');
+    }
+  }, [video]);
+
+  if (!open || !video || typeof document === 'undefined') return null;
+
+  const isCurrentlyPrivate = video.visibility === 'private' || !video.is_active;
+
+  const handleToggleVisibility = async () => {
+    const nextVisibility = isCurrentlyPrivate ? 'age_restricted' : 'private';
+    setLoading(true);
+    try {
+      await setVideoVisibility(video.id, nextVisibility);
+      const updated: Video = {
+        ...video,
+        visibility: nextVisibility,
+        is_active: nextVisibility !== 'private',
+      };
+      onVideoUpdated?.(updated);
+      toast.success(
+        nextVisibility === 'private'
+          ? 'Video hidden from public view'
+          : 'Video restored to public view'
+      );
+      void close();
+    } catch (err) {
+      toast.error((err as Error).message || 'Failed to update visibility');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSaveDetails = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editTitle.trim()) {
+      toast.error('Title cannot be empty');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await updateVideoDetails(video.id, {
+        title: editTitle,
+        description: editDescription,
+      });
+      const updated: Video = {
+        ...video,
+        title: res.title,
+        description: res.description,
+        tags: res.tags,
+      };
+      onVideoUpdated?.(updated);
+      toast.success('Video details updated');
+      void close();
+    } catch (err) {
+      toast.error((err as Error).message || 'Failed to update details');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    setLoading(true);
+    try {
+      await deleteVideoAsCreator(video);
+      onVideoDeleted?.(video.id);
+      toast.success('Video deleted permanently');
+      void close();
+    } catch (err) {
+      toast.error((err as Error).message || 'Failed to delete video');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[110] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center p-0 sm:p-4"
+      role="presentation"
+    >
+      <button
+        type="button"
+        aria-label="Close modal background"
+        onClick={() => !loading && close()}
+        className="absolute inset-0 h-full w-full cursor-default"
+      />
+
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="manage-video-title"
+        className="relative z-10 w-full max-w-md rounded-t-2xl sm:rounded-2xl border border-white/10 bg-surface-raised p-5 text-white shadow-2xl animate-fade-in"
+        style={{
+          maxHeight: '90dvh',
+          paddingBottom: 'max(1.5rem, env(safe-area-inset-bottom, 0px))',
+        }}
+      >
+        {/* Header */}
+        <div className="mb-4 flex items-center justify-between">
+          <h2 id="manage-video-title" className="text-base font-bold text-white">
+            {mode === 'menu' && 'Manage Video'}
+            {mode === 'edit' && 'Edit Video Details'}
+            {mode === 'confirm_delete' && 'Delete Video'}
+          </h2>
+          <button
+            type="button"
+            onClick={() => !loading && close()}
+            disabled={loading}
+            aria-label="Close"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-white/60 transition-colors hover:text-white disabled:opacity-50"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Video Card Summary */}
+        <div className="mb-4 flex items-center gap-3 rounded-xl bg-surface-elevated p-2.5">
+          <div className="h-12 w-20 flex-shrink-0 overflow-hidden rounded-md bg-black">
+            {video.thumbnail_url ? (
+              <img
+                src={resolveMediaUrl(video.thumbnail_url)}
+                alt={video.title}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center">
+                <Film className="h-4 w-4 text-white/20" />
+              </div>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <h3 className="truncate text-xs font-semibold text-white">{video.title}</h3>
+            <div className="mt-1 flex items-center gap-2">
+              {isCurrentlyPrivate ? (
+                <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-300">
+                  Hidden / Private
+                </span>
+              ) : (
+                <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                  Public
+                </span>
+              )}
+              <span className="text-[10px] text-white/40">
+                {video.view_count} views · {video.like_count} likes
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* View Mode: Menu */}
+        {mode === 'menu' && (
+          <div className="space-y-2">
+            {/* Toggle Visibility */}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={handleToggleVisibility}
+              className="flex w-full items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:bg-white/[0.07] disabled:opacity-50"
+            >
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white">
+                {isCurrentlyPrivate ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-white">
+                  {isCurrentlyPrivate ? 'Make Public' : 'Hide from Public'}
+                </div>
+                <div className="mt-0.5 text-xs text-white/50">
+                  {isCurrentlyPrivate
+                    ? 'Restore to public feed and search results.'
+                    : 'Only you can view this video. Removed from feeds and search.'}
+                </div>
+              </div>
+            </button>
+
+            {/* Edit Details */}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setMode('edit')}
+              className="flex w-full items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:bg-white/[0.07] disabled:opacity-50"
+            >
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white">
+                <Pencil className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-white">Edit Title & Caption</div>
+                <div className="mt-0.5 text-xs text-white/50">
+                  Update title, description, and hashtags.
+                </div>
+              </div>
+            </button>
+
+            {/* Delete Video */}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => setMode('confirm_delete')}
+              className="flex w-full items-start gap-3 rounded-xl border border-red-500/20 bg-red-500/[0.06] p-3 text-left transition hover:bg-red-500/[0.12] disabled:opacity-50"
+            >
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-500/20 text-red-400">
+                <Trash2 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-red-400">Delete Video</div>
+                <div className="mt-0.5 text-xs text-red-300/60">
+                  Permanently remove this video from Pulse.
+                </div>
+              </div>
+            </button>
+          </div>
+        )}
+
+        {/* View Mode: Edit */}
+        {mode === 'edit' && (
+          <form onSubmit={handleSaveDetails} className="space-y-3">
+            <div>
+              <label htmlFor="creator-edit-title" className="mb-1 block text-xs font-medium text-white/70">
+                Title
+              </label>
+              <input
+                id="creator-edit-title"
+                type="text"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                maxLength={100}
+                required
+                className="w-full rounded-xl bg-surface-elevated px-3 py-2.5 text-sm text-white placeholder-white/30 outline-none ring-1 ring-white/15 focus:ring-accent"
+                placeholder="Video title"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="creator-edit-description" className="mb-1 block text-xs font-medium text-white/70">
+                Caption / Description
+              </label>
+              <textarea
+                id="creator-edit-description"
+                value={editDescription}
+                onChange={(e) => setEditDescription(e.target.value)}
+                rows={3}
+                maxLength={500}
+                className="w-full rounded-xl bg-surface-elevated px-3 py-2 text-sm text-white placeholder-white/30 outline-none ring-1 ring-white/15 focus:ring-accent resize-none"
+                placeholder="Add hashtags with # (e.g. #ghana #dance)"
+              />
+            </div>
+
+            <div className="mt-4 flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setMode('menu')}
+                className="rounded-xl px-4 py-2.5 text-xs font-semibold text-white/60 hover:text-white"
+              >
+                Back
+              </button>
+              <button
+                type="submit"
+                disabled={loading || !editTitle.trim()}
+                className="flex items-center gap-1.5 rounded-xl bg-accent px-5 py-2.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-50"
+              >
+                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Save Changes
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* View Mode: Confirm Delete */}
+        {mode === 'confirm_delete' && (
+          <div className="space-y-4">
+            <div className="flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-950/30 p-3 text-red-200">
+              <AlertTriangle className="h-5 w-5 shrink-0 text-red-400 mt-0.5" />
+              <div className="text-xs leading-relaxed">
+                This action is <strong>permanent</strong> and cannot be undone. The video file,
+                comments, and all associated likes will be completely deleted.
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => setMode('menu')}
+                className="rounded-xl px-4 py-2.5 text-xs font-semibold text-white/60 hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={loading}
+                onClick={handleConfirmDelete}
+                className="flex items-center gap-1.5 rounded-xl bg-red-600 px-5 py-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                {loading && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Delete Permanently
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>,
+    document.body
+  );
+}

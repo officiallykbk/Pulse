@@ -1,0 +1,168 @@
+import { useEffect, useState } from 'react';
+import { supabase, publicSupabase } from '@/services/supabase';
+import type { CreatorPreview } from '@/components/CreatorChannelScreen';
+import type { Video, Profile } from '@/types';
+
+interface UseChannelDataOptions {
+  creator: CreatorPreview;
+  feedVideos?: Video[];
+}
+
+/** Fetches creator profile, follow counts, and public published videos. */
+export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptions) {
+  const [profile, setProfile] = useState<Partial<Profile> | null>(() => ({
+    id: creator.id,
+    display_name: creator.display_name ?? null,
+    avatar_url: creator.avatar_url ?? null,
+    bio: null,
+  }));
+  const [videos, setVideos] = useState<Video[]>(() =>
+    feedVideos.filter((v) => v.uploader_id === creator.id)
+  );
+  const [loadingVideos, setLoadingVideos] = useState(true);
+  const [followerCount, setFollowerCount] = useState(0);
+  const [followingCount, setFollowingCount] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    setProfile({
+      id: creator.id,
+      display_name: creator.display_name ?? null,
+      avatar_url: creator.avatar_url ?? null,
+      bio: null,
+    });
+
+    const initialMatches = feedVideos.filter((v) => v.uploader_id === creator.id);
+    setVideos(initialMatches);
+    setLoadingVideos(true);
+
+    async function loadChannelData() {
+      let resolvedCreator = creator;
+      // 1. Load public profile details
+      try {
+        const { data: profileData } = await publicSupabase
+          .from('profiles')
+          .select('id, display_name, bio, avatar_url, tier')
+          .eq('id', creator.id)
+          .maybeSingle();
+
+        if (active && profileData) {
+          resolvedCreator = { ...creator, ...profileData };
+          setProfile((prev) => ({
+            ...prev,
+            ...profileData,
+            display_name: profileData.display_name ?? prev?.display_name ?? null,
+            avatar_url: profileData.avatar_url ?? prev?.avatar_url ?? null,
+          }));
+        } else if (active && typeof supabase.from === 'function') {
+          const { data: authedProfile } = await supabase
+            .from('profiles')
+            .select('id, display_name, bio, avatar_url, tier')
+            .eq('id', creator.id)
+            .maybeSingle();
+          if (active && authedProfile) {
+            resolvedCreator = { ...creator, ...authedProfile };
+            setProfile((prev) => ({
+              ...prev,
+              ...authedProfile,
+              display_name: authedProfile.display_name ?? prev?.display_name ?? null,
+              avatar_url: authedProfile.avatar_url ?? prev?.avatar_url ?? null,
+            }));
+          }
+        }
+      } catch {
+        // Fallback to initial creator preview
+      }
+
+      // 2. Load follower & following counts
+      try {
+        const [followersRes, followingRes] = await Promise.all([
+          supabase
+            .from('follows')
+            .select('id', { count: 'exact', head: true })
+            .eq('following_id', creator.id),
+          supabase
+            .from('follows')
+            .select('id', { count: 'exact', head: true })
+            .eq('follower_id', creator.id),
+        ]);
+        if (active) {
+          setFollowerCount(followersRes.count ?? 0);
+          setFollowingCount(followingRes.count ?? 0);
+        }
+      } catch {
+        // Non-blocking
+      }
+
+      // 3. Load creator's public published videos
+      try {
+        const { data: fetchedVideos, error: queryError } = await supabase
+          .from('videos')
+          .select(
+            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at'
+          )
+          .eq('uploader_id', creator.id)
+          .eq('is_active', true)
+          .in('status', ['published', 'ready'])
+          .in('visibility', ['public', 'age_restricted'])
+          .order('created_at', { ascending: false });
+
+        let videoRows = fetchedVideos;
+
+        if (
+          queryError &&
+          (queryError.code === '42703' ||
+            queryError.message?.toLowerCase().includes('status') ||
+            queryError.message?.toLowerCase().includes('visibility'))
+        ) {
+          const fallback = await supabase
+            .from('videos')
+            .select(
+              'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, view_count, like_count, comment_count, share_count, created_at'
+            )
+            .eq('uploader_id', creator.id)
+            .eq('is_active', true)
+            .order('created_at', { ascending: false });
+          videoRows = (fallback.data ?? []).map((v) => ({
+            ...v,
+            status: 'published' as const,
+            visibility: 'public' as const,
+          }));
+        }
+
+        if (active && videoRows && videoRows.length > 0) {
+          setVideos(
+            videoRows.map((v) => ({
+              ...v,
+              uploader: {
+                id: creator.id,
+                display_name: resolvedCreator.display_name ?? null,
+                avatar_url: resolvedCreator.avatar_url ?? null,
+              },
+            }))
+          );
+        }
+      } catch {
+        // Keep initialMatches from feedVideos if query fails
+      } finally {
+        if (active) setLoadingVideos(false);
+      }
+    }
+
+    void loadChannelData();
+
+    return () => {
+      active = false;
+    };
+  }, [creator, feedVideos]);
+
+  return {
+    profile,
+    videos,
+    loadingVideos,
+    followerCount,
+    setFollowerCount,
+    followingCount,
+  };
+}

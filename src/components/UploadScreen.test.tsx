@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { UploadScreen } from './UploadScreen';
 import * as videoUploadModule from '@/services/videoUpload';
 import { sessionService } from '@/services/session';
@@ -56,17 +56,17 @@ describe('UploadScreen Component (Phase 2)', () => {
     });
   });
 
-  it('renders upload interface with mode toggles and visibility options', () => {
+  it('renders upload interface with mode toggles and without visibility selector', () => {
     render(<UploadScreen onUploaded={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: /Upload Video/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /File Upload/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Direct URL/i })).toBeInTheDocument();
 
-    // Visibility buttons
-    expect(screen.getByRole('button', { name: /Public/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Private/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /18\+ Only/i })).toBeInTheDocument();
+    // Visibility buttons should be removed as all files are treated with adult level availability
+    expect(screen.queryByRole('button', { name: /Public/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Private/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /18\+ Only/i })).not.toBeInTheDocument();
 
     // Submit button
     expect(screen.getByRole('button', { name: /Submit for Review/i })).toBeInTheDocument();
@@ -103,7 +103,25 @@ describe('UploadScreen Component (Phase 2)', () => {
       );
     });
 
-    expect(screen.getByText(/Submitted for Review!/i)).toBeInTheDocument();
+    expect(screen.getByText(/Upload received!/i)).toBeInTheDocument();
+    expect(onUploaded).toHaveBeenCalledWith(expect.objectContaining({
+      id: expect.any(String), title: 'Accra Street Dance #viral', status: 'uploaded', is_active: false,
+    }));
+  });
+
+  it('does not redirect after leaving an upload whose insertion is still pending', async () => {
+    let finish!: (value: { error: null }) => void;
+    insertMock.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+    const onUploaded = vi.fn();
+    const { unmount } = render(<UploadScreen onUploaded={onUploaded} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Direct URL' }));
+    fireEvent.change(screen.getByPlaceholderText('Give your video a catchy title'), { target: { value: 'Pending upload' } });
+    fireEvent.change(screen.getByPlaceholderText('https://cdn.example.com/video.mp4 or .m3u8'), { target: { value: 'https://example.test/video.mp4' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Submit for Review' }));
+    await waitFor(() => expect(insertMock).toHaveBeenCalledOnce());
+    unmount();
+    await act(async () => { finish({ error: null }); });
+    expect(onUploaded).not.toHaveBeenCalled();
   });
 
   it('handles file selection, displays file details, and allows custom poster selection', async () => {
