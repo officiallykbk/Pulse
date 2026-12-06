@@ -209,4 +209,46 @@ describe('Sound & Mute State System', () => {
     expect(onOpenChannel).toHaveBeenCalledTimes(2);
     expect(await screen.findByRole('button', { name: 'Unfollow @Kofi Beats' })).toBeInTheDocument();
   });
+
+  it('only shows Dash tip button for other creators who have tips_enabled === true', () => {
+    const baseVideo = makeVideo({
+      uploader_id: 'creator-99',
+      uploader: { id: 'creator-99', display_name: 'Kofi Beats', avatar_url: null, tips_enabled: false },
+    });
+
+    const { rerender } = render(
+      <VideoCard
+        video={baseVideo}
+        isActive
+        tier="free"
+        currentUserId="viewer-1"
+        onRequireAuth={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Dash @/i })).not.toBeInTheDocument();
+
+    // Own video with tips_enabled: true must still hide Dash
+    rerender(
+      <VideoCard
+        video={{ ...baseVideo, uploader: { ...baseVideo.uploader!, tips_enabled: true } }}
+        isActive
+        tier="free"
+        currentUserId="creator-99"
+        onRequireAuth={vi.fn()}
+      />
+    );
+    expect(screen.queryByRole('button', { name: /Dash @/i })).not.toBeInTheDocument();
+
+    // Other creator with tips_enabled: true shows Dash
+    rerender(
+      <VideoCard
+        video={{ ...baseVideo, uploader: { ...baseVideo.uploader!, tips_enabled: true } }}
+        isActive
+        tier="free"
+        currentUserId="viewer-1"
+        onRequireAuth={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: 'Dash @Kofi Beats' })).toBeInTheDocument();
+  });
 });

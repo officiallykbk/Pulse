@@ -87,6 +87,9 @@ export const supabase = {
       'subscriptions',
       'feedback',
       'reports',
+      'notifications',
+      'creator_payout_profiles',
+      'creator_tips',
     ];
     const sharedTables = ['profiles', 'comments', 'videos'];
     const isSignedIn = Boolean(sessionService.getSnapshot().user);
@@ -108,6 +111,10 @@ export const supabase = {
       'increment_share_count',
       'record_video_viewing_insight',
       'save_video_watch_progress',
+      'get_creator_studio_overview',
+      'get_creator_video_insights',
+      'get_unread_notification_count',
+      'mark_notifications_read',
     ];
     const sharedRpcs = ['get_comment_reactions'];
     const isSignedIn = Boolean(sessionService.getSnapshot().user);

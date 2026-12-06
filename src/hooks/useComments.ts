@@ -214,9 +214,14 @@ export function useComments(videoId: string, enabled = true, videoOwnerId?: stri
     }
   }, [videoId]);
 
-  const deleteComment = useCallback(async (commentId: string): Promise<{ error: string | null }> => {
+  const deleteComment = useCallback(async (commentId: string): Promise<{ error: string | null; removedCount?: number }> => {
     const previous = comments;
-    setComments((current) => current.filter((comment) => comment.id !== commentId));
+    const removedCount = previous.filter(
+      (comment) => comment.id === commentId || comment.parent_id === commentId
+    ).length || 1;
+    setComments((current) =>
+      current.filter((comment) => comment.id !== commentId && comment.parent_id !== commentId)
+    );
 
     try {
       const { data: { user } } = await supabase.auth.getUser();
@@ -247,7 +252,7 @@ export function useComments(videoId: string, enabled = true, videoOwnerId?: stri
         return { error: 'Could not remove that comment. Please try again.' };
       }
 
-      return { error: null };
+      return { error: null, removedCount };
     } catch {
       setComments(previous);
       return { error: 'Could not remove that comment. Check your connection and try again.' };
@@ -288,6 +293,7 @@ export function useComments(videoId: string, enabled = true, videoOwnerId?: stri
               ...item,
               helpfulCount: Math.max(0, item.helpfulCount + (comment.viewerFoundHelpful ? 1 : -1)),
               viewerFoundHelpful: comment.viewerFoundHelpful,
+              creatorLiked: comment.creatorLiked,
             }
           : item));
       }

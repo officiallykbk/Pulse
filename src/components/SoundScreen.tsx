@@ -28,27 +28,52 @@ export function SoundScreen({
   useEffect(() => {
     let active = true;
     setLoading(true);
-    publicSupabase
-      .from('videos')
-      .select(
-        'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
-      )
-      .eq('audio_track_id', audioTrackId)
-      .eq('is_active', true)
-      .in('status', ['published', 'ready'])
-      .in('visibility', ['public', 'age_restricted'])
-      .order('created_at', { ascending: false })
-      .limit(30)
-      .then(
-        ({ data }) => {
-          if (!active) return;
-          setVideos((data ?? []) as Video[]);
-          setLoading(false);
-        },
-        () => {
-          if (active) setLoading(false);
+
+    async function loadSoundVideos() {
+      try {
+        const { data } = await publicSupabase
+          .from('videos')
+          .select(
+            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
+          )
+          .eq('audio_track_id', audioTrackId)
+          .eq('is_active', true)
+          .in('status', ['published', 'ready'])
+          .in('visibility', ['public', 'age_restricted'])
+          .order('created_at', { ascending: false })
+          .limit(30);
+
+        if (!active) return;
+        const rows = (data ?? []) as Video[];
+        const uploaderIds = [...new Set(rows.map((v) => v.uploader_id).filter(Boolean))] as string[];
+        const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null; tips_enabled?: boolean }>();
+        if (uploaderIds.length > 0 && typeof publicSupabase?.from === 'function') {
+          try {
+            const { data: profiles } = await publicSupabase
+              .from('profiles')
+              .select('id, display_name, avatar_url, tips_enabled')
+              .in('id', uploaderIds);
+            (profiles ?? []).forEach((p) => profileMap.set(p.id, p));
+          } catch {
+            // Retain sound videos even if optional profile enrichment fails
+          }
         }
-      );
+        if (!active) return;
+        setVideos(
+          rows.map((v) => {
+            if (v.uploader || !v.uploader_id) return v;
+            const found = profileMap.get(v.uploader_id);
+            return found ? { ...v, uploader: found } : v;
+          })
+        );
+      } catch {
+        // Non-blocking
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void loadSoundVideos();
 
     return () => {
       active = false;

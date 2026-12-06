@@ -200,4 +200,16 @@ describe('EditProfileScreen', () => {
     canvasSpy.mockRestore();
     toBlobSpy.mockRestore();
   });
+
+  it('rejects malformed https:// bio links without a valid domain', async () => {
+    const user = userEvent.setup();
+    render(<EditProfileScreen {...baseProps} />);
+
+    const linkInput = await screen.findByPlaceholderText(/https:\/\/wa\.me/i);
+    await user.type(linkInput, 'https://nodot');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText(/Enter a valid https:\/\/ link/i)).toBeInTheDocument();
+    expect(state.updates).toHaveLength(0);
+  });
 });

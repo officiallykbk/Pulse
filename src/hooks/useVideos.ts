@@ -11,7 +11,7 @@ async function enrichSingleVideoWithProfile(video: Video): Promise<Video> {
   try {
     const { data: profile } = await publicSupabase
       .from('profiles')
-      .select('id, display_name, avatar_url')
+      .select('id, display_name, avatar_url, tips_enabled')
       .eq('id', video.uploader_id)
       .maybeSingle();
     if (profile) {
@@ -72,6 +72,7 @@ export function useVideos() {
         Video & {
           uploader_display_name?: string | null;
           uploader_avatar_url?: string | null;
+          uploader_tips_enabled?: boolean | null;
         }
       >;
 
@@ -82,7 +83,12 @@ export function useVideos() {
       }
 
       const normalizedBatch: Video[] = rawRows.map((row) => {
-        const { uploader_display_name, uploader_avatar_url, ...rest } = row;
+        const {
+          uploader_display_name,
+          uploader_avatar_url,
+          uploader_tips_enabled,
+          ...rest
+        } = row;
         return {
           ...rest,
           uploader:
@@ -92,6 +98,9 @@ export function useVideos() {
                   id: row.uploader_id,
                   display_name: uploader_display_name ?? null,
                   avatar_url: uploader_avatar_url ?? null,
+                  ...(typeof uploader_tips_enabled === 'boolean'
+                    ? { tips_enabled: uploader_tips_enabled }
+                    : {}),
                 }
               : null),
         };
@@ -137,16 +146,32 @@ export function useVideos() {
   const loadVideoById = useCallback(async (videoId: string) => {
     if (!videoId || videosRef.current.some((video) => video.id === videoId)) return;
     try {
-      const { data: initialData } = await supabase
+      const { data: queriedData, error: selectError } = await supabase
         .from('videos')
         .select(
-          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, hls_master_url, category, tags, view_count, like_count, comment_count, share_count, created_at',
+          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, category, tags, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at',
         )
         .eq('id', videoId)
         .eq('is_active', true)
-        .eq('status', 'published')
+        .in('status', ['published', 'ready'])
         .in('visibility', ['public', 'age_restricted'])
         .maybeSingle();
+
+      let initialData: Video | null = (queriedData as Video | null) ?? null;
+
+      if (selectError && selectError.code === '42703') {
+        const fallback = await supabase
+          .from('videos')
+          .select(
+            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, hls_master_url, category, tags, view_count, like_count, comment_count, share_count, created_at',
+          )
+          .eq('id', videoId)
+          .eq('is_active', true)
+          .in('status', ['published', 'ready'])
+          .in('visibility', ['public', 'age_restricted'])
+          .maybeSingle();
+        initialData = (fallback.data as Video | null) ?? null;
+      }
 
       if (initialData) {
         const enriched = await enrichSingleVideoWithProfile(initialData as Video);

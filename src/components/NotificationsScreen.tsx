@@ -51,18 +51,21 @@ export function NotificationsScreen({
 }: NotificationsScreenProps) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<InboxFilter>('all');
 
   const loadInbox = useCallback(async () => {
     if (!signedIn) return;
     setLoading(true);
+    setError(null);
     try {
       const data = await getNotifications(50);
       setItems(data);
       const unread = data.filter((i) => !i.is_read).length;
       onUnreadCountChange?.(unread);
-    } catch {
+    } catch (err) {
       setItems([]);
+      setError(err instanceof Error ? err.message : 'Could not load notifications');
     } finally {
       setLoading(false);
     }
@@ -170,6 +173,18 @@ export function NotificationsScreen({
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <Loader2 className="h-7 w-7 animate-spin text-accent" />
+          </div>
+        ) : error ? (
+          <div className="rounded-2xl border border-error/25 bg-error/10 p-6 text-center">
+            <p className="text-sm font-semibold text-white">Couldn’t load Inbox</p>
+            <p className="mt-1 text-xs text-white/55">{error}</p>
+            <button
+              type="button"
+              onClick={() => void loadInbox()}
+              className="mt-4 rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15"
+            >
+              Try again
+            </button>
           </div>
         ) : filtered.length === 0 ? (
           <div className="rounded-2xl bg-surface-raised p-8 text-center">

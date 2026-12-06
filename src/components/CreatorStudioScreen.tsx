@@ -8,6 +8,7 @@ import {
   Gift,
   Heart,
   Loader2,
+  LogIn,
   Send,
   Sparkles,
   Wallet,
@@ -26,6 +27,8 @@ import type { MobileNetwork } from '@/services/moolre';
 import type { CreatorTipRecord } from '@/types';
 
 interface CreatorStudioScreenProps {
+  signedIn?: boolean;
+  onSignIn?: () => void;
   onBack: () => void;
 }
 
@@ -42,7 +45,7 @@ function formatGhsFromPesewas(pesewas: number): string {
 }
 
 /** Creator Studio dashboard displaying reach, completion rates, discovery boosts, and MoMo Dash payouts. */
-export function CreatorStudioScreen({ onBack }: CreatorStudioScreenProps) {
+export function CreatorStudioScreen({ signedIn = true, onSignIn, onBack }: CreatorStudioScreenProps) {
   const [days, setDays] = useState<7 | 30 | 90>(30);
   const [tab, setTab] = useState<StudioTab>('performance');
   const [overview, setOverview] = useState<CreatorStudioOverview | null>(null);
@@ -58,6 +61,10 @@ export function CreatorStudioScreen({ onBack }: CreatorStudioScreenProps) {
   const [receivedTips, setReceivedTips] = useState<CreatorTipRecord[]>([]);
 
   const loadData = useCallback(async (selectedDays: number) => {
+    if (!signedIn) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError(null);
     try {
@@ -87,7 +94,7 @@ export function CreatorStudioScreen({ onBack }: CreatorStudioScreenProps) {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [signedIn]);
 
   useEffect(() => {
     void loadData(days);
@@ -111,8 +118,44 @@ export function CreatorStudioScreen({ onBack }: CreatorStudioScreenProps) {
     }
   };
 
+  if (!signedIn) {
+    return (
+      <div
+        className="flex h-full flex-col items-center justify-center bg-black px-6 pb-24 text-center text-white"
+        style={{ paddingTop: 'max(1.5rem, env(safe-area-inset-top))' }}
+      >
+        <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-surface-raised">
+          <BarChart3 className="h-8 w-8 text-white/40" />
+        </div>
+        <h2 className="mb-2 text-lg font-semibold text-white">Creator Studio</h2>
+        <p className="mb-6 max-w-xs text-sm text-white/50">
+          Sign in to view reel impressions, completion rates, and Mobile Money Dash payouts.
+        </p>
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onBack}
+            className="rounded-full bg-surface-raised px-5 py-2.5 text-sm font-semibold text-white/80 hover:bg-surface-elevated"
+          >
+            Back
+          </button>
+          {onSignIn && (
+            <button
+              type="button"
+              onClick={onSignIn}
+              className="flex items-center gap-2 rounded-full bg-accent px-6 py-2.5 text-sm font-semibold text-white transition-colors active:bg-accent-hover"
+            >
+              <LogIn className="h-4 w-4" />
+              Sign In
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   const summary = overview?.summary;
-  const completionPct = Math.round((summary?.avg_completion_rate ?? 0) * 100);
+  const completionPct = Math.min(100, Math.max(0, Math.round((summary?.avg_completion_rate ?? 0) * 100)));
 
   return (
     <div
@@ -343,7 +386,7 @@ export function CreatorStudioScreen({ onBack }: CreatorStudioScreenProps) {
                   value={momoNumber}
                   onChange={(e) => setMomoNumber(e.target.value)}
                   placeholder="024 123 4567"
-                  required
+                  required={tipsEnabled}
                   className="w-full rounded-lg bg-surface-elevated px-3 py-2.5 text-sm text-white placeholder-white/30 outline-none ring-1 ring-white/10 focus:ring-accent"
                 />
               </div>
@@ -358,7 +401,7 @@ export function CreatorStudioScreen({ onBack }: CreatorStudioScreenProps) {
                   value={accountName}
                   onChange={(e) => setAccountName(e.target.value)}
                   placeholder="Kwame Mensah"
-                  required
+                  required={tipsEnabled}
                   className="w-full rounded-lg bg-surface-elevated px-3 py-2.5 text-sm text-white placeholder-white/30 outline-none ring-1 ring-white/10 focus:ring-accent"
                 />
               </div>

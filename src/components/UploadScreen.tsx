@@ -1,4 +1,4 @@
-import { AlertCircle, Check, Film, Link2, ShieldAlert, Upload } from 'lucide-react';
+import { AlertCircle, Check, Film, Link2, Music2, ShieldAlert, Upload, X } from 'lucide-react';
 import { SmartHashtagInput } from '@/components/SmartHashtagInput';
 import { UploadDropzone } from './upload/UploadDropzone';
 import { UploadVisibilitySelector } from './upload/UploadVisibilitySelector';
@@ -8,10 +8,11 @@ import type { Video } from '@/types';
 interface UploadScreenProps {
   onUploaded: (video: Video) => void;
   initialSound?: { audioTrackId: string; audioTitle?: string | null } | null;
+  onClearSound?: () => void;
 }
 
 /** Video upload screen supporting local file uploads and direct URLs. */
-export function UploadScreen({ onUploaded, initialSound }: UploadScreenProps) {
+export function UploadScreen({ onUploaded, initialSound, onClearSound }: UploadScreenProps) {
   const {
     mode,
     setMode,
@@ -60,6 +61,27 @@ export function UploadScreen({ onUploaded, initialSound }: UploadScreenProps) {
       <div className="mx-auto max-w-sm">
         <h1 className="mb-2 text-2xl font-bold text-white">Upload Video</h1>
         <p className="mb-6 text-xs text-white/50">Share short reels with the Pulse community</p>
+
+        {initialSound && (
+          <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-accent/25 bg-accent/10 px-3 py-2">
+            <div className="flex min-w-0 items-center gap-2 text-xs text-white">
+              <Music2 className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <span className="truncate">
+                Using sound: <strong>{initialSound.audioTitle?.trim() || 'Original sound'}</strong>
+              </span>
+            </div>
+            {onClearSound && (
+              <button
+                type="button"
+                onClick={onClearSound}
+                aria-label="Remove sound"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-white/60 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Upload Mode Selector */}
         <div className="mb-6 flex rounded-xl bg-surface-raised p-1">

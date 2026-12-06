@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 import { Heart, Volume2, VolumeX } from 'lucide-react';
 import { AgeGateModal } from '@/components/AgeGateModal';
 import { CommentsSheet } from '@/components/CommentsSheet';
@@ -9,6 +9,7 @@ import { TrustConversionModal } from '@/components/TrustConversionModal';
 import { VideoOptionsSheet } from '@/components/VideoOptionsSheet';
 import { VideoPlayer, type PlayerSlotState } from '@/components/VideoPlayer';
 import type { FeedSignalType } from '@/services/feedRanker';
+import { sessionService } from '@/services/session';
 import type { UserTier, Video } from '@/types';
 import { AgeGateOverlay } from './video-card/AgeGateOverlay';
 import { VideoActionRail } from './video-card/VideoActionRail';
@@ -20,6 +21,7 @@ interface VideoCardProps {
   isActive: boolean;
   slotState?: PlayerSlotState;
   tier: UserTier;
+  currentUserId?: string | null;
   onRequireAuth: RequireAuth;
   onOpenChannel?: (creator: CreatorPreview) => void;
   onOpenSound?: (audioTrackId: string, audioTitle: string) => void;
@@ -33,6 +35,7 @@ export const VideoCard = memo(function VideoCard({
   isActive,
   slotState,
   tier,
+  currentUserId,
   onRequireAuth,
   onOpenChannel,
   onOpenSound,
@@ -40,6 +43,19 @@ export const VideoCard = memo(function VideoCard({
   shareUrl,
 }: VideoCardProps) {
   const [tipOpen, setTipOpen] = useState(false);
+  const [currentPinnedCommentId, setCurrentPinnedCommentId] = useState<string | null>(
+    video.pinned_comment_id ?? null
+  );
+  useEffect(() => {
+    setCurrentPinnedCommentId(video.pinned_comment_id ?? null);
+  }, [video.id, video.pinned_comment_id]);
+
+  const activeUserId = currentUserId !== undefined ? currentUserId : (sessionService.getSnapshot().user?.id ?? null);
+  const canTipCreator = Boolean(
+    video.uploader_id &&
+    video.uploader_id !== activeUserId &&
+    video.uploader?.tips_enabled === true
+  );
   const {
     liked,
     likeCount,
@@ -151,7 +167,7 @@ export const VideoCard = memo(function VideoCard({
         onLikeClick={handleLikeClick}
         onCommentClick={handleCommentClick}
         onSaveClick={() => void handleSaveVideo()}
-        onTipClick={video.uploader_id ? () => {
+        onTipClick={canTipCreator ? () => {
           if (tier === 'anonymous') {
             onRequireAuth({ reason: 'sign-in', resume: () => setTipOpen(true) });
           } else {
@@ -193,7 +209,8 @@ export const VideoCard = memo(function VideoCard({
         videoId={video.id}
         videoOwnerId={video.uploader_id}
         commentsEnabled={video.comments_enabled !== false}
-        pinnedCommentId={video.pinned_comment_id ?? null}
+        pinnedCommentId={currentPinnedCommentId}
+        onPinnedCommentChange={setCurrentPinnedCommentId}
         open={commentsOpen}
         onClose={() => setCommentsOpen(false)}
         onRequireAuth={onRequireAuth}
@@ -204,7 +221,7 @@ export const VideoCard = memo(function VideoCard({
         }}
       />
 
-      {video.uploader_id && (
+      {canTipCreator && video.uploader_id && (
         <TipCreatorModal
           open={tipOpen}
           creatorId={video.uploader_id}

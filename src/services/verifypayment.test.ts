@@ -356,4 +356,63 @@ describe('verifypayment edge function (server-side payment verification)', () =>
     expect(body.alreadyVerified).toBe(true);
     expect(insertSpy).not.toHaveBeenCalled();
   });
+
+  it('rejects self-tipping on action: initiate before calling Moolre or Stripe', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+
+    const res = await handler(
+      postRequest({
+        action: 'initiate',
+        provider: 'moolre',
+        reference: 'tip_init_self',
+        purpose: 'tip',
+        creatorId: 'user-1',
+        amount: 5,
+        phoneNumber: '0241234567',
+        network: 'MTN',
+      })
+    );
+    expect(res.status).toBe(400);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects tip initiation when creator has tips_enabled set to false', async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal('fetch', fetchSpy);
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'profiles') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: 'creator-99', tips_enabled: false },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      };
+    });
+
+    const res = await handler(
+      postRequest({
+        action: 'initiate',
+        provider: 'moolre',
+        reference: 'tip_init_disabled',
+        purpose: 'tip',
+        creatorId: 'creator-99',
+        amount: 5,
+        phoneNumber: '0241234567',
+        network: 'MTN',
+      })
+    );
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toMatch(/not accepting Dashes/i);
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
 });

@@ -71,9 +71,21 @@ export function useEditProfileForm({ onSaved }: UseEditProfileFormOptions) {
     }
 
     const cleanExternalUrl = externalUrl.trim();
-    if (cleanExternalUrl && !cleanExternalUrl.startsWith('https://')) {
-      setError('Bio link must start with https:// (e.g. https://wa.me/233...)');
-      return;
+    if (cleanExternalUrl) {
+      let validHttps = false;
+      try {
+        const parsed = new URL(cleanExternalUrl);
+        validHttps =
+          parsed.protocol === 'https:' &&
+          parsed.hostname.includes('.') &&
+          !/\s/.test(cleanExternalUrl);
+      } catch {
+        validHttps = false;
+      }
+      if (!validHttps) {
+        setError('Enter a valid https:// link (e.g. https://wa.me/233241234567)');
+        return;
+      }
     }
 
     setSaving(true);

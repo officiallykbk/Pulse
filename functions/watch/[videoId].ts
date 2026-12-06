@@ -55,7 +55,7 @@ export async function onRequestGet({ request, env, params }: PagesContext): Prom
   endpoint.searchParams.set('select', 'id,title,description,thumbnail_url');
   endpoint.searchParams.set('id', `eq.${videoId}`);
   endpoint.searchParams.set('is_active', 'eq.true');
-  endpoint.searchParams.set('status', 'eq.published');
+  endpoint.searchParams.set('status', 'in.(published,ready)');
   endpoint.searchParams.set('visibility', 'eq.public');
   endpoint.searchParams.set('limit', '1');
 

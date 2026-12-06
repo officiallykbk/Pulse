@@ -311,4 +311,20 @@ describe('UploadScreen Component (Phase 2)', () => {
       expect(screen.getByRole('button', { name: /Retry Upload/i })).toBeInTheDocument();
     });
   });
+
+  it('displays the attached sound banner when initialSound is provided and invokes onClearSound', () => {
+    const onClearSound = vi.fn();
+    render(
+      <UploadScreen
+        onUploaded={vi.fn()}
+        initialSound={{ audioTrackId: 'track-1', audioTitle: 'Accra Bounce' }}
+        onClearSound={onClearSound}
+      />
+    );
+
+    expect(screen.getByText(/Using sound:/i)).toBeInTheDocument();
+    expect(screen.getByText('Accra Bounce')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove sound' }));
+    expect(onClearSound).toHaveBeenCalledTimes(1);
+  });
 });

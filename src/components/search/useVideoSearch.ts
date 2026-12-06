@@ -61,14 +61,14 @@ export function useVideoSearch() {
 
       const { data: initialData, error: selectError } = await supabase
         .from('videos')
-        .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at')
+        .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at')
         .in('id', matches.map((match) => match.id))
         .eq('is_active', true)
         .in('status', ['published', 'ready'])
         .in('visibility', ['public', 'age_restricted'])
         .abortSignal(signal);
 
-      let data = initialData;
+      let data: Video[] | null = (initialData as Video[] | null) ?? null;
 
       if (selectError && (selectError.code === '42703' || selectError.message?.toLowerCase().includes('status') || selectError.message?.toLowerCase().includes('visibility'))) {
         const fallback = await supabase
@@ -77,7 +77,7 @@ export function useVideoSearch() {
           .in('id', matches.map((match) => match.id))
           .eq('is_active', true)
           .abortSignal(signal);
-        data = (fallback.data ?? []).map((v) => ({
+        data = ((fallback.data ?? []) as Video[]).map((v) => ({
           ...v,
           status: 'published' as const,
           visibility: 'public' as const,
@@ -85,7 +85,32 @@ export function useVideoSearch() {
       }
 
       if (signal.aborted) return;
-      const videosById = new Map((data ?? []).map((video) => [video.id, video]));
+      const rows = (data ?? []) as Video[];
+      const uploaderIds = [...new Set(rows.map((v) => v.uploader_id).filter(Boolean))] as string[];
+      const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null; tips_enabled?: boolean }>();
+      if (uploaderIds.length > 0) {
+        try {
+          const { data: profiles } = await supabase
+            .from('profiles')
+            .select('id, display_name, avatar_url, tips_enabled')
+            .in('id', uploaderIds)
+            .abortSignal(signal);
+          (profiles ?? []).forEach((p) => {
+            if (p && typeof p.id === 'string' && 'display_name' in p) {
+              profileMap.set(p.id, p);
+            }
+          });
+        } catch {
+          // Non-blocking: search results remain usable even if profile batch lookup fails
+        }
+      }
+      if (signal.aborted) return;
+      const enrichedRows = rows.map((v) => {
+        if (v.uploader || !v.uploader_id) return v;
+        const found = profileMap.get(v.uploader_id);
+        return found ? { ...v, uploader: found } : v;
+      });
+      const videosById = new Map(enrichedRows.map((video) => [video.id, video]));
       setResults(matches.map((match) => videosById.get(match.id)).filter((video): video is NonNullable<typeof video> => Boolean(video)));
     } catch {
       if (!signal.aborted) {

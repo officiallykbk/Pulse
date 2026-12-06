@@ -19,6 +19,7 @@ interface CommentsSheetProps {
   videoOwnerId?: string | null;
   commentsEnabled?: boolean;
   pinnedCommentId?: string | null;
+  onPinnedCommentChange?: (commentId: string | null) => void;
   open: boolean;
   onClose: () => void;
   onCommentCountChange?: (delta: number) => void;
@@ -32,6 +33,7 @@ export function CommentsSheet({
   videoOwnerId,
   commentsEnabled = true,
   pinnedCommentId: initialPinnedCommentId = null,
+  onPinnedCommentChange,
   open,
   onClose: onDismiss,
   onCommentCountChange,
@@ -160,7 +162,7 @@ export function CommentsSheet({
 
     setDeletingId(commentId);
     setComposerError(null);
-    const { error } = await deleteComment(commentId);
+    const { error, removedCount } = await deleteComment(commentId);
     setDeletingId(null);
     setConfirmDeleteId(null);
 
@@ -169,7 +171,11 @@ export function CommentsSheet({
       return;
     }
 
-    onCommentCountChange?.(-1);
+    if (pinnedCommentId === commentId) {
+      setPinnedCommentId(null);
+      onPinnedCommentChange?.(null);
+    }
+    onCommentCountChange?.(-(removedCount ?? 1));
     toast('Comment removed');
   };
 
@@ -197,13 +203,15 @@ export function CommentsSheet({
   const isVideoOwner = Boolean(currentUserId && videoOwnerId && currentUserId === videoOwnerId);
 
   const handleTogglePin = async (comment: CommentWithAuthor) => {
-    const nextPinned = pinnedCommentId === comment.id ? null : comment.id;
+    const prevPinned = pinnedCommentId;
+    const nextPinned = prevPinned === comment.id ? null : comment.id;
     setPinnedCommentId(nextPinned);
     try {
       await setPinnedComment(videoId, nextPinned);
+      onPinnedCommentChange?.(nextPinned);
       toast.success(nextPinned ? 'Comment pinned to top' : 'Comment unpinned');
     } catch {
-      setPinnedCommentId(pinnedCommentId);
+      setPinnedCommentId(prevPinned);
       toast.error('Could not update pinned comment');
     }
   };

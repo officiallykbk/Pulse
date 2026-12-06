@@ -122,19 +122,31 @@ function App() {
   }, [tier, requireAuth]);
 
   const handleUploadSuccess = useCallback((video: Video) => {
-    if (video.is_active && video.status === 'published') {
-      injectVideo(video);
+    const hydratedVideo: Video = {
+      ...video,
+      uploader:
+        video.uploader ??
+        (user
+          ? {
+              id: user.id,
+              display_name: user.email?.split('@')[0] ?? null,
+              avatar_url: null,
+            }
+          : null),
+    };
+    if (hydratedVideo.is_active && hydratedVideo.status === 'published') {
+      injectVideo(hydratedVideo);
     }
-    setLatestUpload(video);
+    setLatestUpload(hydratedVideo);
     setUploadSound(null);
     setProfileRefreshKey((key) => key + 1);
     selectTab('profile');
     toast.success(
-      video.visibility === 'private'
+      hydratedVideo.visibility === 'private'
         ? 'Private video saved to My Videos.'
         : 'Video published! Your reel is live now.'
     );
-  }, [injectVideo, selectTab]);
+  }, [injectVideo, selectTab, user]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
@@ -183,6 +195,7 @@ function App() {
               <VideoFeed
                 videos={visit.view === 'watch' ? visit.playlist ?? videos.filter((video) => video.id === visit.videoId) : videos}
                 tier={tier}
+                currentUserId={user?.id ?? null}
                 hasMore={visit.view === 'home' && hasMore}
                 loadingMore={visit.view === 'home' && loadingMore}
                 loadingVideo={visit.view === 'watch' && resolvedVideoId !== visit.videoId}
@@ -226,6 +239,7 @@ function App() {
               <UploadScreen
                 onUploaded={handleUploadSuccess}
                 initialSound={uploadSound}
+                onClearSound={() => setUploadSound(null)}
               />
             )}
 
@@ -281,7 +295,13 @@ function App() {
               />
             )}
 
-            {visit.view === 'studio' && <CreatorStudioScreen onBack={back} />}
+            {visit.view === 'studio' && (
+              <CreatorStudioScreen
+                signedIn={Boolean(user)}
+                onSignIn={() => requireAuth({ reason: 'sign-in' })}
+                onBack={back}
+              />
+            )}
 
             {visit.view === 'sound' && (
               <SoundScreen

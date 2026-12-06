@@ -50,12 +50,17 @@ interface RawFeedRow {
   uploader_id: string | null;
   uploader_display_name?: string | null;
   uploader_avatar_url?: string | null;
+  uploader_tips_enabled?: boolean | null;
   is_active: boolean;
   status: string;
   visibility: string;
+  comments_enabled?: boolean;
+  pinned_comment_id?: string | null;
   hls_master_url?: string | null;
   category?: string | null;
   tags?: string[];
+  audio_track_id?: string | null;
+  audio_title?: string | null;
   view_count: number;
   like_count: number;
   comment_count: number;
@@ -203,6 +208,7 @@ async function handleFeedRequest({
       const {
         uploader_display_name,
         uploader_avatar_url,
+        uploader_tips_enabled,
         ...rest
       } = row;
       return {
@@ -212,6 +218,7 @@ async function handleFeedRequest({
               id: row.uploader_id,
               display_name: uploader_display_name ?? null,
               avatar_url: uploader_avatar_url ?? null,
+              ...(typeof uploader_tips_enabled === 'boolean' ? { tips_enabled: uploader_tips_enabled } : {}),
             }
           : null,
       };

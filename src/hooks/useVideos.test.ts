@@ -21,13 +21,14 @@ import type { Video } from '@/types';
 type QueryCtx = {
   method: string;
   eq: Array<[string, unknown]>;
+  in: Array<[string, unknown[]]>;
   range?: [number, number];
 };
 
 type TableHandler = (args: QueryCtx) => unknown;
 
 const state = vi.hoisted(() => ({
-  handlers: {} as Record<string, (args: { method: string; eq: Array<[string, unknown]>; range?: [number, number] }) => unknown>,
+  handlers: {} as Record<string, (args: { method: string; eq: Array<[string, unknown]>; in: Array<[string, unknown[]]>; range?: [number, number] }) => unknown>,
 }));
 
 vi.mock('@/services/supabase', () => {
@@ -35,6 +36,7 @@ vi.mock('@/services/supabase', () => {
     const ctx = {
       method: 'select',
       eq: [] as Array<[string, unknown]>,
+      in: [] as Array<[string, unknown[]]>,
       range: undefined as [number, number] | undefined,
     };
     const builder: Record<string, unknown> = {
@@ -45,7 +47,10 @@ vi.mock('@/services/supabase', () => {
       },
       order: () => builder,
       limit: () => builder,
-      in: () => builder,
+      in: (col: string, vals: unknown[]) => {
+        ctx.in.push([col, vals]);
+        return builder;
+      },
       range: (from: number, to: number) => {
         ctx.range = [from, to];
         return builder;
@@ -299,11 +304,11 @@ describe('useVideos (injected & direct video)', () => {
   });
 
   it('loads only published video by id and enriches uploader profile', async () => {
-    let observedStatusEq: unknown = null;
+    let observedStatusIn: unknown = null;
     setHandlers({
       videos: (ctx) => {
-        const statusFilter = ctx.eq.find(([col]) => col === 'status');
-        observedStatusEq = statusFilter?.[1] ?? null;
+        const statusFilter = ctx.in.find(([col]) => col === 'status');
+        observedStatusIn = statusFilter?.[1] ?? null;
         if (ctx.eq.some(([col, val]) => col === 'id' && val === 'target-1')) {
           return {
             data: makeVideo({ id: 'target-1', uploader_id: 'user-xyz', status: 'published' }),
@@ -323,7 +328,7 @@ describe('useVideos (injected & direct video)', () => {
       await result.current.loadVideoById('target-1');
     });
 
-    expect(observedStatusEq).toBe('published');
+    expect(observedStatusIn).toEqual(['published', 'ready']);
     expect(result.current.videos).toHaveLength(1);
     expect(result.current.videos[0].id).toBe('target-1');
     expect(result.current.videos[0].uploader?.display_name).toBe('Kofi Mensah');

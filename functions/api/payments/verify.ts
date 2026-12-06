@@ -19,7 +19,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
   // 1. Authenticate session from HttpOnly cookies FIRST
   const session = await resolveSession(request, env);
   if (!session.user || !session.accessToken) {
-    return errorResponse('Sign in first to complete your subscription', 401);
+    return errorResponse('Sign in first to complete this payment', 401);
   }
 
   // 2. Verify CSRF & Origin
@@ -73,6 +73,11 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
         expiresAt: body.expiresAt || null,
         url: body.url || null,
         sessionId: body.sessionId || null,
+        ...(typeof body.status === 'string' ? { status: body.status } : {}),
+        ...(typeof body.message === 'string' ? { message: body.message } : {}),
+        ...(typeof body.grossAmountPesewas === 'number' ? { grossAmountPesewas: body.grossAmountPesewas } : {}),
+        ...(typeof body.platformFeePesewas === 'number' ? { platformFeePesewas: body.platformFeePesewas } : {}),
+        ...(typeof body.netAmountPesewas === 'number' ? { netAmountPesewas: body.netAmountPesewas } : {}),
       },
       200,
       {},

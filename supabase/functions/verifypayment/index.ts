@@ -86,10 +86,38 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (purpose === "tip" && body.creatorId?.trim() === user.id) {
+      return new Response(JSON.stringify({ error: "You cannot tip yourself" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     // ==========================================
     // ACTION: INITIATE PAYMENT
     // ==========================================
     if (action === "initiate") {
+      if (purpose === "tip") {
+        const { data: creatorProfile } = await supabase
+          .from("profiles")
+          .select("id, tips_enabled")
+          .eq("id", body.creatorId!.trim())
+          .maybeSingle();
+
+        if (!creatorProfile) {
+          return new Response(JSON.stringify({ error: "Creator not found" }), {
+            status: 404,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        if (!creatorProfile.tips_enabled) {
+          return new Response(JSON.stringify({ error: "This creator is not accepting Dashes right now" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+      }
+
       if (provider === "stripe") {
         const stripeSecret = Deno.env.get("STRIPE_SECRET_KEY");
         if (!stripeSecret) {
@@ -358,8 +386,9 @@ Deno.serve(async (req: Request) => {
       });
 
       if (tipInsertError) {
-        return new Response(JSON.stringify({ error: "Could not record creator tip" }), {
-          status: 500,
+        const missingFk = (tipInsertError as { code?: string }).code === "23503";
+        return new Response(JSON.stringify({ error: missingFk ? "Creator not found" : "Could not record creator tip" }), {
+          status: missingFk ? 400 : 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }

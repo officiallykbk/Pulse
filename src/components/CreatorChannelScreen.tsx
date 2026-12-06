@@ -151,12 +151,14 @@ export function CreatorChannelScreen({
         onClose={() => setReportOpen(false)}
       />
 
-      <TipCreatorModal
-        open={tipOpen}
-        creatorId={creator.id}
-        creatorName={displayName}
-        onClose={() => setTipOpen(false)}
-      />
+      {!isOwnChannel && Boolean(profile?.tips_enabled) && (
+        <TipCreatorModal
+          open={tipOpen}
+          creatorId={creator.id}
+          creatorName={displayName}
+          onClose={() => setTipOpen(false)}
+        />
+      )}
     </div>
   );
 }

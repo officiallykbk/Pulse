@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Gift, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
@@ -35,6 +35,15 @@ export function TipCreatorModal({
   const [processing, setProcessing] = useState(false);
   const [pendingRef, setPendingRef] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setPendingRef(null);
+      setError(null);
+      setProcessing(false);
+      setMessage('');
+    }
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 
@@ -100,8 +109,13 @@ export function TipCreatorModal({
 
   const handleSendMomo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!phoneNumber.trim()) {
+    const normalizedPhone = phoneNumber.trim().replace(/[\s-]/g, '');
+    if (!normalizedPhone) {
       setError('Enter your Mobile Money number');
+      return;
+    }
+    if (!/^(?:\+?233|0)\d{9}$/.test(normalizedPhone)) {
+      setError('Enter a valid Ghana Mobile Money number (e.g. 024 123 4567)');
       return;
     }
     setProcessing(true);
@@ -110,15 +124,23 @@ export function TipCreatorModal({
     const reference = generateMoolreReference();
     try {
       await initiateMoolreCharge({
-        phoneNumber: phoneNumber.trim(),
+        phoneNumber: normalizedPhone,
         network,
         amount: amountGhs,
         email,
         reference,
+        purpose: 'tip',
+        creatorId,
       });
       setPendingRef(reference);
       setProcessing(false);
-    } catch {
+    } catch (err) {
+      const status = (err as { status?: number })?.status;
+      if (status && [400, 401, 403, 404].includes(status)) {
+        setProcessing(false);
+        setError(err instanceof Error ? err.message : 'Unable to send Dash');
+        return;
+      }
       void handlePaystackFallback();
     }
   };

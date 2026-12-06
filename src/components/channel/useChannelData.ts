@@ -100,7 +100,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
         const { data: fetchedVideos, error: queryError } = await supabase
           .from('videos')
           .select(
-            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at'
+            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
           )
           .eq('uploader_id', creator.id)
           .eq('is_active', true)
@@ -108,7 +108,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
           .in('visibility', ['public', 'age_restricted'])
           .order('created_at', { ascending: false });
 
-        let videoRows = fetchedVideos;
+        let videoRows: Video[] | null = (fetchedVideos as Video[] | null) ?? null;
 
         if (
           queryError &&
@@ -124,7 +124,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
             .eq('uploader_id', creator.id)
             .eq('is_active', true)
             .order('created_at', { ascending: false });
-          videoRows = (fallback.data ?? []).map((v) => ({
+          videoRows = ((fallback.data ?? []) as Video[]).map((v) => ({
             ...v,
             status: 'published' as const,
             visibility: 'public' as const,
@@ -132,6 +132,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
         }
 
         if (active && videoRows && videoRows.length > 0) {
+          const resolvedTipsEnabled = (resolvedCreator as Partial<Profile>).tips_enabled;
           setVideos(
             videoRows.map((v) => ({
               ...v,
@@ -139,6 +140,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
                 id: creator.id,
                 display_name: resolvedCreator.display_name ?? null,
                 avatar_url: resolvedCreator.avatar_url ?? null,
+                ...(typeof resolvedTipsEnabled === 'boolean' ? { tips_enabled: resolvedTipsEnabled } : {}),
               },
             }))
           );

@@ -41,10 +41,16 @@ export function useVideoUploadForm(
   const fileInputRef = useRef<HTMLInputElement>(null);
   const posterInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const scrubRequestIdRef = useRef(0);
+  const customPosterUrlRef = useRef<string | null>(null);
   useEffect(() => () => {
     const controller = abortControllerRef.current;
     abortControllerRef.current = null;
     controller?.abort();
+    if (customPosterUrlRef.current) {
+      URL.revokeObjectURL(customPosterUrlRef.current);
+      customPosterUrlRef.current = null;
+    }
   }, []);
 
   const [submitting, setSubmitting] = useState(false);
@@ -74,9 +80,15 @@ export function useVideoUploadForm(
 
   const handleClearFile = () => {
     if (submitting) return;
+    scrubRequestIdRef.current += 1;
+    if (customPosterUrlRef.current) {
+      URL.revokeObjectURL(customPosterUrlRef.current);
+      customPosterUrlRef.current = null;
+    }
     setSelectedFile(null);
     setPreviewThumbnail(null);
     setThumbnailBlob(null);
+    setCoverTimestamp(1);
     setUploadProgress(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
     if (posterInputRef.current) posterInputRef.current.value = '';
@@ -154,7 +166,11 @@ export function useVideoUploadForm(
     }
     setThumbnailBlob(file);
     try {
+      if (customPosterUrlRef.current) {
+        URL.revokeObjectURL(customPosterUrlRef.current);
+      }
       const url = URL.createObjectURL(file);
+      customPosterUrlRef.current = url;
       setPreviewThumbnail(url);
     } catch {
       // In headless / mock environments
@@ -164,8 +180,14 @@ export function useVideoUploadForm(
   const handleScrubCover = async (seconds: number) => {
     setCoverTimestamp(seconds);
     if (!selectedFile) return;
+    const reqId = ++scrubRequestIdRef.current;
     try {
       const meta = await extractVideoMetadataAndThumbnail(selectedFile, seconds);
+      if (reqId !== scrubRequestIdRef.current) return;
+      if (customPosterUrlRef.current) {
+        URL.revokeObjectURL(customPosterUrlRef.current);
+        customPosterUrlRef.current = null;
+      }
       if (meta.thumbnailDataUrl) setPreviewThumbnail(meta.thumbnailDataUrl);
       if (meta.thumbnailBlob) setThumbnailBlob(meta.thumbnailBlob);
     } catch {
@@ -282,6 +304,12 @@ export function useVideoUploadForm(
       setThumbnailUrl('');
       setDuration('');
       setVisibility('public');
+      setCommentsEnabled(true);
+      setCoverTimestamp(1);
+      if (customPosterUrlRef.current) {
+        URL.revokeObjectURL(customPosterUrlRef.current);
+        customPosterUrlRef.current = null;
+      }
       setSelectedFile(null);
       setPreviewThumbnail(null);
       setThumbnailBlob(null);

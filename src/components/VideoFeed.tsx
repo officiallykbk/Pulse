@@ -20,6 +20,7 @@ import { useFeedScrollLock } from './feed/useFeedScrollLock';
 interface VideoFeedProps {
   videos: Video[];
   tier: UserTier;
+  currentUserId?: string | null;
   hasMore: boolean;
   loadingMore: boolean;
   loadingVideo?: boolean;
@@ -42,6 +43,7 @@ interface VideoFeedProps {
 export function VideoFeed({
   videos,
   tier,
+  currentUserId,
   hasMore,
   loadingMore,
   loadingVideo = false,
@@ -332,6 +334,7 @@ export function VideoFeed({
                       isActive={isItemActive}
                       slotState={slotState}
                       tier={tier}
+                      currentUserId={currentUserId}
                       onRequireAuth={onRequireAuth}
                       onOpenChannel={onOpenChannel}
                       onOpenSound={onOpenSound}

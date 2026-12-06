@@ -18,6 +18,8 @@ export interface MoolreChargeRequest {
   amount: number; // in GHS
   reference: string;
   email: string;
+  purpose?: 'pro' | 'tip';
+  creatorId?: string;
 }
 
 export interface MoolreChargeResponse {
@@ -61,6 +63,8 @@ export async function initiateMoolreCharge(
     body: JSON.stringify({
       action: 'initiate',
       provider: 'moolre',
+      ...(request.purpose ? { purpose: request.purpose } : {}),
+      ...(request.creatorId ? { creatorId: request.creatorId } : {}),
       phoneNumber: request.phoneNumber.trim(),
       network: request.network,
       amount: request.amount,
@@ -78,7 +82,10 @@ export async function initiateMoolreCharge(
     status?: string;
   };
   if (!response.ok || (body.ok !== true && body.success !== true)) {
-    throw new Error(body.error || 'Failed to initiate Mobile Money prompt');
+    throw Object.assign(
+      new Error(body.error || 'Failed to initiate Mobile Money prompt'),
+      { status: response.status }
+    );
   }
 
   return {

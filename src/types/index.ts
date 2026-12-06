@@ -25,6 +25,7 @@ export interface Video {
     id?: string;
     display_name?: string | null;
     avatar_url?: string | null;
+    tips_enabled?: boolean;
   } | null;
   is_active: boolean;
   status?: VideoStatus;

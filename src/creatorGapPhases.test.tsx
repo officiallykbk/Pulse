@@ -8,6 +8,8 @@ import { ChannelProfileInfo } from '@/components/channel/ChannelProfileInfo';
 import { SoundScreen } from '@/components/SoundScreen';
 import { TipCreatorModal } from '@/components/TipCreatorModal';
 import { CommentsSheet } from '@/components/CommentsSheet';
+import * as moolreService from '@/services/moolre';
+import * as paystackService from '@/services/paystack';
 
 const mockGetCreatorStudioOverview = vi.fn();
 const mockGetCreatorPayoutProfile = vi.fn();
@@ -85,6 +87,28 @@ describe('Creator Gap Plan (Phases 1–5)', () => {
       expect(sql).toContain('trg_notify_on_tip');
       // Clients must NEVER have an INSERT policy on creator_tips
       expect(sql).not.toMatch(/CREATE POLICY .* ON public\.creator_tips\s+FOR INSERT/i);
+    });
+  });
+
+  describe('Database Migration 20261206000003 (Post-Implementation Hardening)', () => {
+    const fixSql = readFileSync(
+      resolve(
+        process.cwd(),
+        'supabase/migrations/20261206000003_fix_creator_gap_feed_columns_and_tip_guards.sql'
+      ),
+      'utf8'
+    );
+
+    it('exposes Creator Gap columns in get_feed, secures comment triggers, and constrains external_url', () => {
+      expect(fixSql).toContain('uploader_tips_enabled boolean');
+      expect(fixSql).toContain('comments_enabled boolean');
+      expect(fixSql).toContain('pinned_comment_id uuid');
+      expect(fixSql).toContain('audio_track_id text');
+      expect(fixSql).toContain('audio_title text');
+      expect(fixSql).toContain('profiles_external_url_https_chk');
+      expect(fixSql).toMatch(/CREATE OR REPLACE FUNCTION public\.on_comment_created\(\)[\s\S]*SECURITY DEFINER/);
+      expect(fixSql).toMatch(/CREATE OR REPLACE FUNCTION public\.on_comment_deleted\(\)[\s\S]*SECURITY DEFINER/);
+      expect(fixSql).toContain('Pinned comment must belong to this video');
     });
   });
 
@@ -475,6 +499,60 @@ describe('Creator Gap Plan (Phases 1–5)', () => {
       const submitBtn = screen.getByRole('button', { name: /Dash GHS 10\.00 via MoMo/i });
       fireEvent.submit(submitBtn.closest('form')!);
       expect(screen.getByText(/Enter your Mobile Money number/i)).toBeInTheDocument();
+
+      const phoneInput = screen.getByPlaceholderText(/MoMo number/i);
+      fireEvent.change(phoneInput, { target: { value: '123' } });
+      fireEvent.submit(submitBtn.closest('form')!);
+      expect(screen.getByText(/valid Ghana Mobile Money number/i)).toBeInTheDocument();
+    });
+
+    it('does not fall back to Paystack on HTTP 400 business rejection from Moolre initiate', async () => {
+      const moolreSpy = vi
+        .spyOn(moolreService, 'initiateMoolreCharge')
+        .mockRejectedValueOnce(
+          Object.assign(new Error('This creator is not accepting Dashes right now'), { status: 400 })
+        );
+      const paystackSpy = vi.spyOn(paystackService, 'openCheckout');
+
+      render(
+        <TipCreatorModal
+          open={true}
+          creatorId="creator-1"
+          creatorName="Ama K"
+          videoId="vid-1"
+          onClose={vi.fn()}
+        />
+      );
+
+      fireEvent.change(screen.getByPlaceholderText(/MoMo number/i), {
+        target: { value: '0241234567' },
+      });
+      const submitBtn = screen.getByRole('button', { name: /Dash GHS 5\.00 via MoMo/i });
+      fireEvent.submit(submitBtn.closest('form')!);
+
+      expect(
+        await screen.findByText(/This creator is not accepting Dashes right now/i)
+      ).toBeInTheDocument();
+      expect(moolreSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ purpose: 'tip', creatorId: 'creator-1', phoneNumber: '0241234567' })
+      );
+      expect(paystackSpy).not.toHaveBeenCalled();
+    });
+
+    it('renders retryable error UI on NotificationsScreen when loading fails', async () => {
+      mockGetNotifications.mockRejectedValueOnce(new Error('Network offline'));
+
+      render(
+        <NotificationsScreen
+          signedIn={true}
+          onSignIn={vi.fn()}
+          onOpenVideo={vi.fn()}
+          onOpenChannel={vi.fn()}
+        />
+      );
+
+      expect(await screen.findByText(/Couldn’t load Inbox/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Try again/i })).toBeInTheDocument();
     });
   });
 });

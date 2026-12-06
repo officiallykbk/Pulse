@@ -1,4 +1,4 @@
-import { accountSupabase, supabase } from '@/services/supabase';
+import { supabase } from '@/services/supabase';
 import type { CreatorTipRecord } from '@/types';
 import type { MobileNetwork } from '@/services/moolre';
 
@@ -69,13 +69,8 @@ export interface CreatorPayoutProfile {
   updated_at?: string;
 }
 
-function getClient() {
-  return accountSupabase || supabase;
-}
-
 export async function getCreatorStudioOverview(days = 30): Promise<CreatorStudioOverview> {
-  const client = getClient();
-  const { data, error } = await client.rpc('get_creator_studio_overview', { p_days: days });
+  const { data, error } = await supabase.rpc('get_creator_studio_overview', { p_days: days });
   if (error) {
     throw new Error(error.message || 'Failed to load Creator Studio overview');
   }
@@ -103,8 +98,7 @@ export async function getCreatorStudioOverview(days = 30): Promise<CreatorStudio
 }
 
 export async function getCreatorVideoInsights(videoId: string): Promise<CreatorVideoInsights> {
-  const client = getClient();
-  const { data, error } = await client.rpc('get_creator_video_insights', { p_video_id: videoId });
+  const { data, error } = await supabase.rpc('get_creator_video_insights', { p_video_id: videoId });
   if (error || !data) {
     throw new Error(error?.message || 'Failed to load video insights');
   }
@@ -127,8 +121,7 @@ export async function getCreatorVideoInsights(videoId: string): Promise<CreatorV
 }
 
 export async function getCreatorPayoutProfile(userId: string): Promise<CreatorPayoutProfile | null> {
-  const client = getClient();
-  const { data, error } = await client
+  const { data, error } = await supabase
     .from('creator_payout_profiles')
     .select('user_id, momo_network, momo_number, account_name, updated_at')
     .eq('user_id', userId)
@@ -143,31 +136,37 @@ export async function saveCreatorPayoutProfile(
   profile: Omit<CreatorPayoutProfile, 'user_id' | 'updated_at'>,
   tipsEnabled: boolean
 ): Promise<void> {
-  const client = getClient();
   const cleanNumber = profile.momo_number.trim();
+  const normalizedPhone = cleanNumber.replace(/[\s-]/g, '');
   const cleanName = profile.account_name.trim();
-  if (!cleanNumber || !cleanName) {
-    throw new Error('Mobile Money number and account name are required.');
+
+  if (tipsEnabled || cleanNumber || cleanName) {
+    if (!cleanNumber || !cleanName) {
+      throw new Error('Mobile Money number and account name are required.');
+    }
+    if (!/^(?:\+?233|0)\d{9}$/.test(normalizedPhone)) {
+      throw new Error('Enter a valid Ghana Mobile Money number (e.g. 024 123 4567)');
+    }
+
+    const { error: payoutError } = await supabase
+      .from('creator_payout_profiles')
+      .upsert(
+        {
+          user_id: userId,
+          momo_network: profile.momo_network,
+          momo_number: normalizedPhone,
+          account_name: cleanName,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'user_id' }
+      );
+
+    if (payoutError) {
+      throw new Error(payoutError.message || 'Could not save payout details');
+    }
   }
 
-  const { error: payoutError } = await client
-    .from('creator_payout_profiles')
-    .upsert(
-      {
-        user_id: userId,
-        momo_network: profile.momo_network,
-        momo_number: cleanNumber,
-        account_name: cleanName,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'user_id' }
-    );
-
-  if (payoutError) {
-    throw new Error(payoutError.message || 'Could not save payout details');
-  }
-
-  const { error: profileError } = await client
+  const { error: profileError } = await supabase
     .from('profiles')
     .update({ tips_enabled: tipsEnabled })
     .eq('id', userId);
@@ -178,8 +177,7 @@ export async function saveCreatorPayoutProfile(
 }
 
 export async function getReceivedCreatorTips(creatorId: string): Promise<CreatorTipRecord[]> {
-  const client = getClient();
-  const { data, error } = await client
+  const { data, error } = await supabase
     .from('creator_tips')
     .select('*')
     .eq('creator_id', creatorId)

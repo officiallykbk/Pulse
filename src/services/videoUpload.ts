@@ -157,7 +157,8 @@ export async function extractVideoMetadataAndThumbnail(
       }
     };
 
-    // Safety timeout: in headless/testing environments or corrupted files, resolve safely
+    // Safety timeout: keep headless/jsdom tests fast while giving real low-RAM devices time to decode
+    const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
     timer = setTimeout(() => {
       cleanup();
       safeResolve({
@@ -167,7 +168,7 @@ export async function extractVideoMetadataAndThumbnail(
         thumbnailBlob: null,
         thumbnailDataUrl: null,
       });
-    }, 400);
+    }, isJsdom ? 150 : 4000);
 
     video.onloadedmetadata = () => {
       const durationSeconds = Math.round(video.duration) || 0;
