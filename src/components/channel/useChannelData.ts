@@ -43,7 +43,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
       try {
         const { data: profileData } = await publicSupabase
           .from('profiles')
-          .select('id, display_name, bio, avatar_url, tier')
+          .select('id, display_name, bio, external_url, tips_enabled, avatar_url, tier')
           .eq('id', creator.id)
           .maybeSingle();
 
@@ -58,7 +58,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
         } else if (active && typeof supabase.from === 'function') {
           const { data: authedProfile } = await supabase
             .from('profiles')
-            .select('id, display_name, bio, avatar_url, tier')
+            .select('id, display_name, bio, external_url, tips_enabled, avatar_url, tier')
             .eq('id', creator.id)
             .maybeSingle();
           if (active && authedProfile) {

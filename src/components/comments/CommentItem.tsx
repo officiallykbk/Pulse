@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Flag, Heart, Loader2, MoreHorizontal, Trash2, VolumeX } from 'lucide-react';
+import { Flag, Heart, Loader2, MoreHorizontal, Pin, Trash2, VolumeX } from 'lucide-react';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import type { CommentWithAuthor } from '@/hooks/useComments';
 import { CommentAvatar } from './CommentAvatar';
@@ -8,6 +8,8 @@ import { timeAgo } from './commentUtils';
 interface CommentItemProps {
   comment: CommentWithAuthor;
   isReply?: boolean;
+  isPinned?: boolean;
+  isVideoOwner?: boolean;
   currentUserId: string | null;
   repliesByRoot: Map<string, CommentWithAuthor[]>;
   confirmDeleteId: string | null;
@@ -17,6 +19,7 @@ interface CommentItemProps {
   onOpenChannel?: (creator: CreatorPreview) => void;
   onHelpful: (comment: CommentWithAuthor) => void;
   onReply: (comment: CommentWithAuthor) => void;
+  onTogglePin?: (comment: CommentWithAuthor) => void;
   onToggleActionMenu: (commentId: string) => void;
   onMuteAuthor: (comment: CommentWithAuthor) => void;
   onReport: (comment: CommentWithAuthor) => void;
@@ -28,6 +31,8 @@ interface CommentItemProps {
 export const CommentItem = memo(function CommentItem({
   comment,
   isReply = false,
+  isPinned = false,
+  isVideoOwner = false,
   currentUserId,
   repliesByRoot,
   confirmDeleteId,
@@ -37,6 +42,7 @@ export const CommentItem = memo(function CommentItem({
   onOpenChannel,
   onHelpful,
   onReply,
+  onTogglePin,
   onToggleActionMenu,
   onMuteAuthor,
   onReport,
@@ -44,6 +50,7 @@ export const CommentItem = memo(function CommentItem({
   onConfirmDelete,
 }: CommentItemProps) {
   const isOwn = currentUserId === comment.user_id;
+  const canDelete = isOwn || isVideoOwner;
   const confirmingDelete = confirmDeleteId === comment.id;
   const deleting = deletingId === comment.id;
   const replies = !isReply ? (repliesByRoot.get(comment.id) ?? []) : [];
@@ -93,6 +100,12 @@ export const CommentItem = memo(function CommentItem({
               You
             </span>
           )}
+          {isPinned && (
+            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-semibold text-white/80">
+              <Pin className="h-2.5 w-2.5" />
+              Pinned
+            </span>
+          )}
           <time dateTime={comment.created_at} className="ml-auto shrink-0 text-[11px] text-white/35">
             {timeAgo(comment.created_at)}
           </time>
@@ -100,6 +113,12 @@ export const CommentItem = memo(function CommentItem({
         <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-white/80">
           {comment.text}
         </p>
+        {comment.creatorLiked && (
+          <div className="mt-1 inline-flex items-center gap-1 rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent">
+            <Heart className="h-2.5 w-2.5 fill-current" />
+            Liked by creator
+          </div>
+        )}
 
         <div className="mt-1.5 flex min-h-8 items-center gap-1">
           <button
@@ -120,6 +139,18 @@ export const CommentItem = memo(function CommentItem({
           >
             Reply
           </button>
+          {isVideoOwner && !isReply && onTogglePin && (
+            <button
+              type="button"
+              onClick={() => onTogglePin(comment)}
+              className={`flex items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold transition ${
+                isPinned ? 'bg-accent/15 text-accent' : 'text-white/40 hover:bg-white/[0.06] hover:text-white/80'
+              }`}
+            >
+              <Pin className="h-3 w-3" />
+              {isPinned ? 'Unpin' : 'Pin'}
+            </button>
+          )}
           {!isOwn && (
             <div className="relative ml-auto">
               <button
@@ -154,7 +185,7 @@ export const CommentItem = memo(function CommentItem({
               )}
             </div>
           )}
-          {isOwn && (confirmingDelete ? (
+          {canDelete && (confirmingDelete ? (
             <div className="flex items-center gap-2 text-[11px]">
               <span className="text-white/40">Remove this?</span>
               <button
@@ -199,6 +230,7 @@ export const CommentItem = memo(function CommentItem({
                 key={reply.id}
                 comment={reply}
                 isReply
+                isVideoOwner={isVideoOwner}
                 currentUserId={currentUserId}
                 repliesByRoot={repliesByRoot}
                 confirmDeleteId={confirmDeleteId}

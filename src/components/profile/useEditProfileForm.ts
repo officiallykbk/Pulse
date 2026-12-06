@@ -12,6 +12,7 @@ export function useEditProfileForm({ onSaved }: UseEditProfileFormOptions) {
   const [profile, setProfile] = useState<Profile | null>(null);
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
+  const [externalUrl, setExternalUrl] = useState('');
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -30,6 +31,7 @@ export function useEditProfileForm({ onSaved }: UseEditProfileFormOptions) {
         setProfile(data);
         setDisplayName(data.display_name ?? '');
         setBio(data.bio ?? '');
+        setExternalUrl(data.external_url ?? '');
         setAvatarPreview(data.avatar_url ?? null);
       }
     });
@@ -68,6 +70,12 @@ export function useEditProfileForm({ onSaved }: UseEditProfileFormOptions) {
       return;
     }
 
+    const cleanExternalUrl = externalUrl.trim();
+    if (cleanExternalUrl && !cleanExternalUrl.startsWith('https://')) {
+      setError('Bio link must start with https:// (e.g. https://wa.me/233...)');
+      return;
+    }
+
     setSaving(true);
     setError(null);
 
@@ -98,6 +106,7 @@ export function useEditProfileForm({ onSaved }: UseEditProfileFormOptions) {
     const updates: Record<string, unknown> = {
       display_name: displayName.trim() || null,
       bio: bio.trim() || null,
+      external_url: cleanExternalUrl || null,
     };
     if (avatarUrl) updates.avatar_url = avatarUrl;
 
@@ -119,6 +128,7 @@ export function useEditProfileForm({ onSaved }: UseEditProfileFormOptions) {
   const dirty =
     (profile ? displayName !== (profile.display_name ?? '') : displayName !== '') ||
     (profile ? bio !== (profile.bio ?? '') : bio !== '') ||
+    (profile ? externalUrl !== (profile.external_url ?? '') : externalUrl !== '') ||
     avatarFile !== null;
 
   return {
@@ -127,6 +137,8 @@ export function useEditProfileForm({ onSaved }: UseEditProfileFormOptions) {
     setDisplayName,
     bio,
     setBio,
+    externalUrl,
+    setExternalUrl,
     avatarPreview,
     saving,
     error,

@@ -10,6 +10,7 @@ import { ChannelProfileInfo } from './channel/ChannelProfileInfo';
 import { ChannelVideoGrid } from './channel/ChannelVideoGrid';
 import { useChannelData } from './channel/useChannelData';
 import { SafetyReportDialog } from './safety/SafetyReportDialog';
+import { TipCreatorModal } from './TipCreatorModal';
 
 export interface CreatorPreview {
   id: string;
@@ -40,6 +41,7 @@ export function CreatorChannelScreen({
   onOpenOwnProfile,
 }: CreatorChannelScreenProps) {
   const [reportOpen, setReportOpen] = useState(false);
+  const [tipOpen, setTipOpen] = useState(false);
   const isOwnChannel = Boolean(currentUserId && currentUserId === creator.id);
   const { following, busy: followBusy, toggleFollow, setFollowing } = useFollow(isOwnChannel ? null : creator.id, currentUserId ?? tier);
 
@@ -115,6 +117,8 @@ export function CreatorChannelScreen({
           displayName={displayName}
           avatarUrl={avatarUrl}
           bio={profile?.bio}
+          externalUrl={profile?.external_url}
+          tipsEnabled={Boolean(profile?.tips_enabled)}
           followingCount={followingCount}
           followerCount={followerCount}
           totalLikes={totalLikes}
@@ -122,6 +126,13 @@ export function CreatorChannelScreen({
           following={following}
           followBusy={followBusy}
           onFollowAction={() => void handleFollowAction()}
+          onTipCreator={() => {
+            if (tier === 'anonymous') {
+              onRequireAuth({ reason: 'sign-in', resume: () => setTipOpen(true) });
+            } else {
+              setTipOpen(true);
+            }
+          }}
           onOpenOwnProfile={onOpenOwnProfile}
         />
 
@@ -138,6 +149,13 @@ export function CreatorChannelScreen({
         source="profile_menu"
         title={`@${displayName}`}
         onClose={() => setReportOpen(false)}
+      />
+
+      <TipCreatorModal
+        open={tipOpen}
+        creatorId={creator.id}
+        creatorName={displayName}
+        onClose={() => setTipOpen(false)}
       />
     </div>
   );

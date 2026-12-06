@@ -16,6 +16,8 @@ export function EditProfileScreen({ onBack, onSaved }: EditProfileScreenProps) {
     setDisplayName,
     bio,
     setBio,
+    externalUrl,
+    setExternalUrl,
     avatarPreview,
     saving,
     error,
@@ -90,6 +92,22 @@ export function EditProfileScreen({ onBack, onSaved }: EditProfileScreenProps) {
               className="w-full rounded-lg bg-surface-raised px-4 py-3 text-white placeholder-white/30 outline-none ring-1 ring-white/10 focus:ring-accent"
             />
             <p className="mt-1 text-right text-xs text-white/30">{bio.length}/160</p>
+          </div>
+
+          <div>
+            <label htmlFor="edit-profile-link" className="mb-1.5 block text-sm font-medium text-white/80">
+              Website or WhatsApp Link
+            </label>
+            <input
+              id="edit-profile-link"
+              type="url"
+              value={externalUrl}
+              onChange={(e) => setExternalUrl(e.target.value)}
+              maxLength={200}
+              placeholder="https://wa.me/233... or https://yoursite.com"
+              className="w-full rounded-lg bg-surface-raised px-4 py-3 text-sm text-white placeholder-white/30 outline-none ring-1 ring-white/10 focus:ring-accent"
+            />
+            <p className="mt-1 text-[11px] text-white/35">Shown as a clickable button on your public channel.</p>
           </div>
 
           {error && (

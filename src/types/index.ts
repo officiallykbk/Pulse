@@ -35,6 +35,10 @@ export interface Video {
   hls_master_url?: string | null;
   category?: string | null;
   tags?: string[];
+  comments_enabled?: boolean;
+  pinned_comment_id?: string | null;
+  audio_track_id?: string | null;
+  audio_title?: string | null;
   view_count: number;
   like_count: number;
   comment_count: number;
@@ -80,7 +84,43 @@ export interface Profile {
   ban_reason?: string | null;
   display_name: string | null;
   bio: string | null;
+  external_url?: string | null;
+  tips_enabled?: boolean;
   avatar_url: string | null;
+  created_at: string;
+}
+
+export type NotificationType = 'like' | 'comment' | 'reply' | 'follow' | 'tip' | 'moderation';
+
+export interface NotificationItem {
+  id: string;
+  recipient_id: string;
+  actor_id: string | null;
+  type: NotificationType;
+  video_id: string | null;
+  comment_id: string | null;
+  preview_text: string | null;
+  is_read: boolean;
+  created_at: string;
+  actor?: {
+    id: string;
+    display_name: string | null;
+    avatar_url: string | null;
+  } | null;
+}
+
+export interface CreatorTipRecord {
+  id: string;
+  tipper_id: string | null;
+  creator_id: string;
+  video_id: string | null;
+  currency: string;
+  gross_amount_pesewas: number;
+  platform_fee_pesewas: number;
+  net_amount_pesewas: number;
+  payment_provider: 'moolre' | 'paystack' | 'stripe';
+  payment_reference: string;
+  message: string | null;
   created_at: string;
 }
 

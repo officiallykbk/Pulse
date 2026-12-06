@@ -1,25 +1,33 @@
 import { memo } from 'react';
+import { Music2 } from 'lucide-react';
 
 interface VideoCaptionProps {
   creatorName: string;
   title: string;
   description?: string | null;
+  audioTrackId?: string | null;
+  audioTitle?: string | null;
   expanded: boolean;
   onToggleExpand: () => void;
   onOpenChannel: () => void;
+  onOpenSound?: (audioTrackId: string, audioTitle: string) => void;
 }
 
-/** Bottom-left creator handle and expandable video caption overlay. */
+/** Bottom-left creator handle, expandable caption, and tappable original sound overlay. */
 export const VideoCaption = memo(function VideoCaption({
   creatorName,
   title,
   description,
+  audioTrackId,
+  audioTitle,
   expanded,
   onToggleExpand,
   onOpenChannel,
+  onOpenSound,
 }: VideoCaptionProps) {
   const captionText = [title, description].filter(Boolean).join(' ');
   const canExpand = captionText.length > 88;
+  const soundLabel = audioTitle?.trim() || `Original sound · @${creatorName}`;
 
   return (
     <div
@@ -45,6 +53,16 @@ export const VideoCaption = memo(function VideoCaption({
           className="mt-1 min-h-8 rounded-full pr-3 text-xs font-semibold text-white/75 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]"
         >
           {expanded ? 'Show less' : 'More'}
+        </button>
+      )}
+      {audioTrackId && onOpenSound && (
+        <button
+          type="button"
+          onClick={() => onOpenSound(audioTrackId, soundLabel)}
+          className="mt-1.5 inline-flex max-w-[240px] items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-1 text-[11px] font-medium text-white/85 backdrop-blur-sm transition hover:bg-black/55"
+        >
+          <Music2 className="h-3 w-3 shrink-0 text-accent" />
+          <span className="truncate">{soundLabel}</span>
         </button>
       )}
     </div>

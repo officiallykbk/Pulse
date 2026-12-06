@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, MessageCircle, RefreshCw, VolumeX, X } from 'lucide-react';
+import { AlertCircle, MessageCircle, MessageCircleOff, RefreshCw, VolumeX, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useComments, type CommentWithAuthor } from '@/hooks/useComments';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
+import { setPinnedComment } from '@/services/creatorVideoService';
 import { CommentSkeleton } from './comments/CommentAvatar';
 import { CommentComposer } from './comments/CommentComposer';
 import { CommentItem } from './comments/CommentItem';
@@ -15,6 +16,9 @@ import { SafetyReportDialog } from './safety/SafetyReportDialog';
 
 interface CommentsSheetProps {
   videoId: string;
+  videoOwnerId?: string | null;
+  commentsEnabled?: boolean;
+  pinnedCommentId?: string | null;
   open: boolean;
   onClose: () => void;
   onCommentCountChange?: (delta: number) => void;
@@ -25,6 +29,9 @@ interface CommentsSheetProps {
 /** Accessible modal bottom-sheet / dialog for viewing, posting, and moderating video comments. */
 export function CommentsSheet({
   videoId,
+  videoOwnerId,
+  commentsEnabled = true,
+  pinnedCommentId: initialPinnedCommentId = null,
   open,
   onClose: onDismiss,
   onCommentCountChange,
@@ -40,7 +47,11 @@ export function CommentsSheet({
     deleteComment,
     toggleHelpful,
     refetch,
-  } = useComments(videoId, open);
+  } = useComments(videoId, open, videoOwnerId);
+  const [pinnedCommentId, setPinnedCommentId] = useState<string | null>(initialPinnedCommentId);
+  useEffect(() => {
+    setPinnedCommentId(initialPinnedCommentId);
+  }, [initialPinnedCommentId, videoId]);
   const [text, setText] = useState('');
   const [composerError, setComposerError] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -183,8 +194,25 @@ export function CommentsSheet({
     toast(`Comments from ${comment.author.display_name} hidden.`);
   };
 
+  const isVideoOwner = Boolean(currentUserId && videoOwnerId && currentUserId === videoOwnerId);
+
+  const handleTogglePin = async (comment: CommentWithAuthor) => {
+    const nextPinned = pinnedCommentId === comment.id ? null : comment.id;
+    setPinnedCommentId(nextPinned);
+    try {
+      await setPinnedComment(videoId, nextPinned);
+      toast.success(nextPinned ? 'Comment pinned to top' : 'Comment unpinned');
+    } catch {
+      setPinnedCommentId(pinnedCommentId);
+      toast.error('Could not update pinned comment');
+    }
+  };
+
   const visibleComments = comments.filter((comment) => !mutedAuthorIds.has(comment.user_id));
-  const { topLevel: topLevelComments, repliesByRoot } = buildCommentThreads(visibleComments);
+  const { topLevel: rawTopLevel, repliesByRoot } = buildCommentThreads(visibleComments);
+  const topLevelComments = pinnedCommentId
+    ? [...rawTopLevel].sort((a, b) => (a.id === pinnedCommentId ? -1 : b.id === pinnedCommentId ? 1 : 0))
+    : rawTopLevel;
 
   return createPortal(
     <div
@@ -312,6 +340,8 @@ export function CommentsSheet({
                 <CommentItem
                   key={comment.id}
                   comment={comment}
+                  isPinned={comment.id === pinnedCommentId}
+                  isVideoOwner={isVideoOwner}
                   currentUserId={currentUserId}
                   repliesByRoot={repliesByRoot}
                   confirmDeleteId={confirmDeleteId}
@@ -321,6 +351,7 @@ export function CommentsSheet({
                   onOpenChannel={onOpenChannel ? (creator) => { void onClose().then(() => onOpenChannel(creator)); } : undefined}
                   onHelpful={(c) => void handleHelpful(c)}
                   onReply={handleReply}
+                  onTogglePin={isVideoOwner ? (c) => void handleTogglePin(c) : undefined}
                   onToggleActionMenu={(id) => setActionMenuId((cur) => (cur === id ? null : id))}
                   onMuteAuthor={handleMuteAuthor}
                   onReport={(comment) => {
@@ -335,25 +366,32 @@ export function CommentsSheet({
           )}
         </div>
 
-        <CommentComposer
-          isBanned={isBanned}
-          banReason={banReason}
-          composerError={composerError}
-          replyTo={replyTo}
-          text={text}
-          posting={posting}
-          inputRef={inputRef}
-          onTextChange={(val) => {
-            setText(val);
-            if (composerError) setComposerError(null);
-          }}
-          onCancelReply={() => {
-            if (!replyTo) return;
-            setReplyTo(null);
-            setText((current) => current.replace(`@${replyTo.author.display_name} `, ''));
-          }}
-          onSubmit={(e) => void handleSubmit(e)}
-        />
+        {commentsEnabled === false ? (
+          <div className="flex items-center justify-center gap-2 border-t border-white/[0.07] bg-white/[0.03] px-5 py-4 text-xs text-white/55">
+            <MessageCircleOff className="h-4 w-4 text-white/40" />
+            <span>Comments are turned off for this video.</span>
+          </div>
+        ) : (
+          <CommentComposer
+            isBanned={isBanned}
+            banReason={banReason}
+            composerError={composerError}
+            replyTo={replyTo}
+            text={text}
+            posting={posting}
+            inputRef={inputRef}
+            onTextChange={(val) => {
+              setText(val);
+              if (composerError) setComposerError(null);
+            }}
+            onCancelReply={() => {
+              if (!replyTo) return;
+              setReplyTo(null);
+              setText((current) => current.replace(`@${replyTo.author.display_name} `, ''));
+            }}
+            onSubmit={(e) => void handleSubmit(e)}
+          />
+        )}
       </section>
 
       {reportComment && (

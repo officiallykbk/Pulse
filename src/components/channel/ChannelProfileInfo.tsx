@@ -1,12 +1,15 @@
-import { Plus, UserCheck } from 'lucide-react';
+import { ExternalLink, Gift, Plus, UserCheck } from 'lucide-react';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
+import { safeOpenClickThrough } from '@/services/adMediation';
 import { formatCompactCount } from './channelUtils';
 
 interface ChannelProfileInfoProps {
   displayName: string;
   avatarUrl: string | null;
   bio?: string | null;
+  externalUrl?: string | null;
+  tipsEnabled?: boolean;
   followingCount: number;
   followerCount: number;
   totalLikes: number;
@@ -14,14 +17,28 @@ interface ChannelProfileInfoProps {
   following: boolean;
   followBusy: boolean;
   onFollowAction: () => void;
+  onTipCreator?: () => void;
   onOpenOwnProfile?: () => void;
 }
 
-/** Creator avatar, display name, follower stats, bio, and primary follow button. */
+function formatExternalLinkLabel(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.replace(/^www\./, '').toLowerCase();
+    if (host === 'wa.me' || host.endsWith('whatsapp.com')) return 'Chat on WhatsApp';
+    return host;
+  } catch {
+    return 'Visit link';
+  }
+}
+
+/** Creator avatar, display name, follower stats, bio, link-in-bio, and follow/dash actions. */
 export function ChannelProfileInfo({
   displayName,
   avatarUrl,
   bio,
+  externalUrl,
+  tipsEnabled = false,
   followingCount,
   followerCount,
   totalLikes,
@@ -29,8 +46,10 @@ export function ChannelProfileInfo({
   following,
   followBusy,
   onFollowAction,
+  onTipCreator,
   onOpenOwnProfile,
 }: ChannelProfileInfoProps) {
+  const safeBioUrl = externalUrl?.trim().startsWith('https://') ? externalUrl.trim() : null;
   return (
     <div className="flex flex-col items-center text-center">
       <div className="relative mb-3 h-24 w-24 overflow-hidden rounded-full ring-2 ring-white/15 shadow-xl">
@@ -110,6 +129,17 @@ export function ChannelProfileInfo({
             )}
           </button>
         )}
+        {!isOwnChannel && tipsEnabled && onTipCreator && (
+          <button
+            type="button"
+            onClick={onTipCreator}
+            aria-label={`Dash @${displayName}`}
+            className="flex h-11 items-center justify-center gap-1.5 rounded-full border border-amber-400/40 bg-amber-500/15 px-4 text-sm font-semibold text-amber-300 transition hover:bg-amber-500/25 active:scale-95"
+          >
+            <Gift className="h-4 w-4" />
+            <span>Dash</span>
+          </button>
+        )}
       </div>
 
       {/* Bio */}
@@ -117,6 +147,17 @@ export function ChannelProfileInfo({
         <p className="mt-4 max-w-xs text-center text-xs leading-relaxed text-white/70">
           {bio}
         </p>
+      )}
+
+      {safeBioUrl && (
+        <button
+          type="button"
+          onClick={() => safeOpenClickThrough(safeBioUrl)}
+          className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-surface-raised px-3.5 py-1.5 text-xs font-semibold text-accent transition hover:bg-surface-elevated"
+        >
+          <ExternalLink className="h-3.5 w-3.5" />
+          <span>{formatExternalLinkLabel(safeBioUrl)}</span>
+        </button>
       )}
     </div>
   );

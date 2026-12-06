@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  BarChart3,
   Crown,
   Eye,
   Film,
@@ -35,6 +36,7 @@ interface ProfileScreenProps {
   onSignOut: () => void;
   onOpenSettings: () => void;
   onOpenEditProfile: () => void;
+  onOpenStudio?: () => void;
   refreshKey: number;
   uploadedVideoId?: string;
   onRefreshVideos?: () => Promise<unknown>;
@@ -57,6 +59,7 @@ export function ProfileScreen({
   onSignOut,
   onOpenSettings,
   onOpenEditProfile,
+  onOpenStudio,
   refreshKey,
   uploadedVideoId,
   onRefreshVideos,
@@ -194,6 +197,17 @@ export function ProfileScreen({
           >
             <Crown className="h-5 w-5" />
             Upgrade to Pro
+          </button>
+        )}
+
+        {onOpenStudio && (
+          <button
+            type="button"
+            onClick={onOpenStudio}
+            className="mb-4 flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-surface-raised py-3 text-sm font-semibold text-white transition-colors hover:bg-surface-elevated"
+          >
+            <BarChart3 className="h-4 w-4 text-accent" />
+            Creator Studio &amp; Earnings
           </button>
         )}
 

@@ -3,16 +3,47 @@ import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import type { Video } from '@/types';
 import { modalNavigation } from '@/lib/modalNavigation';
 
-export type MainView = 'home' | 'upload' | 'profile';
-export type View = MainView | 'search' | 'channel' | 'watch' | 'settings' | 'safety' | 'support' | 'editProfile' | 'admin' | 'terms' | 'privacy';
+export type MainView = 'home' | 'upload' | 'inbox' | 'profile';
+export type View =
+  | MainView
+  | 'search'
+  | 'channel'
+  | 'watch'
+  | 'sound'
+  | 'studio'
+  | 'settings'
+  | 'safety'
+  | 'support'
+  | 'editProfile'
+  | 'admin'
+  | 'terms'
+  | 'privacy';
 type Destination =
   | { view: 'channel'; creator: CreatorPreview }
   | { view: 'watch'; videoId: string; playlist?: Video[] }
-  | { view: Exclude<View, 'channel' | 'watch'> };
+  | { view: 'sound'; audioTrackId: string; audioTitle?: string | null }
+  | { view: Exclude<View, 'channel' | 'watch' | 'sound'> };
 
 export type NavigationEntry = Destination & { key: string; mainView: MainView; videoId?: string };
 const HISTORY_KEY = 'pulseNavigation';
-const VIEWS: View[] = ['home', 'upload', 'profile', 'search', 'channel', 'watch', 'settings', 'safety', 'support', 'editProfile', 'admin', 'terms', 'privacy'];
+const VIEWS: View[] = [
+  'home',
+  'upload',
+  'inbox',
+  'profile',
+  'search',
+  'channel',
+  'watch',
+  'sound',
+  'studio',
+  'settings',
+  'safety',
+  'support',
+  'editProfile',
+  'admin',
+  'terms',
+  'privacy',
+];
 
 function entry(destination: Destination, mainView: MainView = 'home'): NavigationEntry {
   return { ...destination, mainView, key: crypto.randomUUID() };
@@ -22,10 +53,11 @@ function readHistory(): NavigationEntry[] | null {
   const saved: unknown = window.history.state?.[HISTORY_KEY];
   if (!Array.isArray(saved) || !saved.length) return null;
   if (!saved.every((item) => item && typeof item.key === 'string' && VIEWS.includes(item.view)
-    && ['home', 'upload', 'profile'].includes(item.mainView)
+    && ['home', 'upload', 'inbox', 'profile'].includes(item.mainView)
     && (item.videoId === undefined || typeof item.videoId === 'string')
     && (item.view !== 'watch' || typeof item.videoId === 'string')
-    && (item.view !== 'channel' || typeof item.creator?.id === 'string'))) return null;
+    && (item.view !== 'channel' || typeof item.creator?.id === 'string')
+    && (item.view !== 'sound' || typeof item.audioTrackId === 'string'))) return null;
   return saved as NavigationEntry[];
 }
 
@@ -36,13 +68,15 @@ function initialEntries(): NavigationEntry[] {
   const home = entry({ view: 'home' });
   const videoId = url.searchParams.get('v') || url.pathname.match(/^\/watch\/([\w-]+)\/?$/)?.[1];
   const creatorId = url.searchParams.get('channel');
+  const soundId = url.searchParams.get('sound');
   if (videoId) return [home, entry({ view: 'watch', videoId })];
   if (creatorId) return [home, entry({ view: 'channel', creator: { id: creatorId } })];
+  if (soundId) return [home, entry({ view: 'sound', audioTrackId: soundId })];
   const view = url.searchParams.get('screen') || url.pathname.slice(1);
-  if (view === 'profile' || view === 'upload') return [entry({ view }, view)];
-  if (VIEWS.includes(view as View) && !['home', 'watch', 'channel'].includes(view)) {
-    const parent = ['settings', 'safety', 'support', 'editProfile', 'admin', 'terms', 'privacy'].includes(view) ? 'profile' : 'home';
-    return [entry({ view: parent }, parent), entry({ view: view as Exclude<View, 'watch' | 'channel'> }, parent)];
+  if (view === 'profile' || view === 'upload' || view === 'inbox') return [entry({ view }, view)];
+  if (VIEWS.includes(view as View) && !['home', 'watch', 'channel', 'sound'].includes(view)) {
+    const parent = ['studio', 'settings', 'safety', 'support', 'editProfile', 'admin', 'terms', 'privacy'].includes(view) ? 'profile' : 'home';
+    return [entry({ view: parent }, parent), entry({ view: view as Exclude<View, 'watch' | 'channel' | 'sound'> }, parent)];
   }
   return [home];
 }
@@ -50,6 +84,7 @@ function initialEntries(): NavigationEntry[] {
 function routeUrl(current: NavigationEntry): string {
   if (current.view === 'watch') return `/?v=${encodeURIComponent(current.videoId)}`;
   if (current.view === 'channel') return `/?channel=${encodeURIComponent(current.creator.id)}`;
+  if (current.view === 'sound') return `/?sound=${encodeURIComponent(current.audioTrackId)}`;
   if (current.view === 'home') return '/';
   return `/?screen=${current.view}`;
 }
@@ -142,6 +177,8 @@ export function useNavigation() {
 export function backLabel(parent?: NavigationEntry): string {
   if (parent?.view === 'channel') return `Back to ${parent.creator.display_name ? `@${parent.creator.display_name}'s ` : ''}channel`;
   if (parent?.view === 'search') return 'Back to search';
+  if (parent?.view === 'sound') return 'Back to sound';
+  if (parent?.view === 'inbox') return 'Back to inbox';
   if (parent?.view === 'profile') return 'Back to profile';
   if (parent?.view === 'watch') return 'Back to video';
   return 'Back to For You';

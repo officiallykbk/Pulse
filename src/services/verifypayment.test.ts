@@ -254,4 +254,106 @@ describe('verifypayment edge function (server-side payment verification)', () =>
       'line_items[0][price_data][unit_amount]=99'
     );
   });
+
+  it('rejects self-tipping when creatorId equals the authenticated user', async () => {
+    const res = await handler(
+      postRequest({
+        reference: 'tip_self_1',
+        provider: 'paystack',
+        purpose: 'tip',
+        creatorId: 'user-1',
+      })
+    );
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.error).toMatch(/yourself/i);
+  });
+
+  it('records a verified Paystack creator tip with 10% platform fee and 90% creator net', async () => {
+    mockPaystack('success', 1000, 'GHS'); // GHS 10.00 = 1000 pesewas
+    const insertedTips: Record<string, unknown>[] = [];
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'creator_tips') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: null, error: null }),
+            }),
+          }),
+          insert: async (payload: Record<string, unknown>) => {
+            insertedTips.push(payload);
+            return { error: null };
+          },
+        };
+      }
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      };
+    });
+
+    const res = await handler(
+      postRequest({
+        reference: 'tip_ps_10',
+        provider: 'paystack',
+        purpose: 'tip',
+        creatorId: 'creator-99',
+        videoId: 'vid-42',
+        tipMessage: 'Fire reel!',
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.grossAmountPesewas).toBe(1000);
+    expect(body.platformFeePesewas).toBe(100);
+    expect(body.netAmountPesewas).toBe(900);
+    expect(insertedTips).toHaveLength(1);
+    expect(insertedTips[0]).toMatchObject({
+      tipper_id: 'user-1',
+      creator_id: 'creator-99',
+      video_id: 'vid-42',
+      payment_provider: 'paystack',
+      payment_reference: 'tip_ps_10',
+      gross_amount_pesewas: 1000,
+      platform_fee_pesewas: 100,
+      net_amount_pesewas: 900,
+      message: 'Fire reel!',
+    });
+  });
+
+  it('returns alreadyVerified for duplicate tip references without double-inserting', async () => {
+    mockPaystack('success', 500, 'GHS');
+    const insertSpy = vi.fn();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'creator_tips') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: 'existing-tip-1' },
+                error: null,
+              }),
+            }),
+          }),
+          insert: insertSpy,
+        };
+      }
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      };
+    });
+
+    const res = await handler(
+      postRequest({
+        reference: 'tip_dup_1',
+        provider: 'paystack',
+        purpose: 'tip',
+        creatorId: 'creator-99',
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.alreadyVerified).toBe(true);
+    expect(insertSpy).not.toHaveBeenCalled();
+  });
 });

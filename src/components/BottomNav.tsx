@@ -1,4 +1,4 @@
-import { Home, Upload, User } from 'lucide-react';
+import { Bell, Home, Upload, User } from 'lucide-react';
 import type { MainView, View } from '@/hooks/useNavigation';
 export type { View } from '@/hooks/useNavigation';
 
@@ -6,12 +6,14 @@ interface BottomNavProps {
   activeView: View;
   onChange: (view: MainView) => void;
   disabled?: boolean;
+  unreadCount?: number;
 }
 
-export function BottomNav({ activeView, onChange, disabled }: BottomNavProps) {
+export function BottomNav({ activeView, onChange, disabled, unreadCount = 0 }: BottomNavProps) {
   const items: { view: MainView; icon: typeof Home; label: string }[] = [
     { view: 'home', icon: Home, label: 'Feed' },
     { view: 'upload', icon: Upload, label: 'Upload' },
+    { view: 'inbox', icon: Bell, label: 'Inbox' },
     { view: 'profile', icon: User, label: 'Profile' },
   ];
 
@@ -40,10 +42,20 @@ export function BottomNav({ activeView, onChange, disabled }: BottomNavProps) {
                 <Icon className="h-5 w-5" strokeWidth={2.4} />
               </span>
             ) : (
-              <Icon
-                className={`h-6 w-6 transition-colors ${active ? 'text-white' : 'text-white/45'}`}
-                strokeWidth={active ? 2.5 : 2}
-              />
+              <span className="relative">
+                <Icon
+                  className={`h-6 w-6 transition-colors ${active ? 'text-white' : 'text-white/45'}`}
+                  strokeWidth={active ? 2.5 : 2}
+                />
+                {view === 'inbox' && unreadCount > 0 && (
+                  <span
+                    aria-label={`${unreadCount} unread notifications`}
+                    className="absolute -right-1.5 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-white"
+                  >
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
+                )}
+              </span>
             )}
             <span
               className={`text-[10px] transition-colors ${active ? 'text-white' : 'text-white/45'}`}

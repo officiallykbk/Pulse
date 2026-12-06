@@ -15,12 +15,18 @@ interface VerifyRequest {
   reference?: string;
   provider?: "moolre" | "stripe" | "paystack";
   action?: "verify" | "initiate";
+  purpose?: "pro" | "tip";
+  creatorId?: string;
+  videoId?: string | null;
+  tipMessage?: string | null;
   phoneNumber?: string;
   network?: string;
   amount?: number;
   currency?: string;
   email?: string;
 }
+
+const PLATFORM_TIP_FEE_RATE = 0.10; // 10% platform fee, 90% creator share
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") {
@@ -54,6 +60,14 @@ Deno.serve(async (req: Request) => {
 
     const provider = body.provider || "paystack";
     const action = body.action || "verify";
+    const purpose = body.purpose === "tip" ? "tip" : "pro";
+
+    if (purpose === "tip" && (!body.creatorId || !body.creatorId.trim())) {
+      return new Response(JSON.stringify({ error: "Missing creatorId for tip" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
@@ -94,10 +108,17 @@ Deno.serve(async (req: Request) => {
         params.append("cancel_url", `${origin}?payment=cancelled`);
         params.append("line_items[0][price_data][currency]", (body.currency || "usd").toLowerCase());
         params.append("line_items[0][price_data][unit_amount]", String(body.amount && body.amount > 0 ? body.amount : 99));
-        params.append("line_items[0][price_data][product_data][name]", "Pulse Pro Subscription (1 Month)");
+        params.append(
+          "line_items[0][price_data][product_data][name]",
+          purpose === "tip" ? "Creator Dash Tip on Pulse" : "Pulse Pro Subscription (1 Month)"
+        );
         params.append("line_items[0][quantity]", "1");
         params.append("metadata[userId]", user.id);
         params.append("metadata[reference]", reference);
+        params.append("metadata[purpose]", purpose);
+        if (body.creatorId) params.append("metadata[creatorId]", body.creatorId);
+        if (body.videoId) params.append("metadata[videoId]", body.videoId);
+        if (body.tipMessage) params.append("metadata[tipMessage]", body.tipMessage.slice(0, 120));
 
         const stripeRes = await fetch("https://api.stripe.com/v1/checkout/sessions", {
           method: "POST",
@@ -177,6 +198,16 @@ Deno.serve(async (req: Request) => {
     // ==========================================
     // ACTION: VERIFY PAYMENT
     // ==========================================
+    if (purpose === "tip" && body.creatorId?.trim() === user.id) {
+      return new Response(JSON.stringify({ error: "You cannot tip yourself" }), {
+        status: 400,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    let verifiedGrossPesewas = 0;
+    let verifiedCurrency = "GHS";
+
     if (provider === "moolre") {
       const moolreApiKey = Deno.env.get("MOOLRE_API_KEY");
       if (!moolreApiKey) {
@@ -202,14 +233,17 @@ Deno.serve(async (req: Request) => {
       const status = payload?.status || payload?.data?.status;
       const isPaid = status === "success" || status === "completed";
       const currency = payload?.currency || payload?.data?.currency;
-      const amount = payload?.amount || payload?.data?.amount || 0;
+      const amount = Number(payload?.amount || payload?.data?.amount || 0);
+      const minAmount = purpose === "tip" ? 2 : 10;
 
-      if (!isPaid || currency !== "GHS" || amount < 10) {
+      if (!isPaid || currency !== "GHS" || amount < minAmount) {
         return new Response(JSON.stringify({ error: "Payment not completed or invalid" }), {
           status: 402,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
+      verifiedGrossPesewas = Math.round(amount * 100);
+      verifiedCurrency = "GHS";
     } else if (provider === "stripe") {
       const stripeSecret = Deno.env.get("STRIPE_SECRET_KEY");
       if (!stripeSecret) {
@@ -234,7 +268,7 @@ Deno.serve(async (req: Request) => {
       const payload = await stripeRes.json();
       const isPaid = payload?.payment_status === "paid";
       const currency = (payload?.currency || "").toLowerCase();
-      const amountTotal = payload?.amount_total ?? 0;
+      const amountTotal = Number(payload?.amount_total ?? 0);
       const ownerMatches =
         !payload?.client_reference_id ||
         payload?.client_reference_id === user.id ||
@@ -246,6 +280,8 @@ Deno.serve(async (req: Request) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
+      verifiedGrossPesewas = amountTotal;
+      verifiedCurrency = "USD";
     } else {
       // Default / Paystack provider
       const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
@@ -271,7 +307,7 @@ Deno.serve(async (req: Request) => {
       const payload = await paystackRes.json();
       const tx = payload?.data;
       const paid = payload?.status === true && tx?.status === "success";
-      const expectedAmount = 1000; // GHS 10.00 in pesewas
+      const expectedAmount = purpose === "tip" ? 200 : 1000; // GHS 2.00 min for tip, GHS 10.00 for Pro
 
       if (!paid || tx.currency !== "GHS" || tx.amount < expectedAmount) {
         return new Response(JSON.stringify({ error: "Payment not completed or invalid" }), {
@@ -279,6 +315,63 @@ Deno.serve(async (req: Request) => {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
+      verifiedGrossPesewas = Number(tx.amount);
+      verifiedCurrency = "GHS";
+    }
+
+    // Record verified Creator Tip ("Dash") with 10% platform fee / 90% creator net
+    if (purpose === "tip") {
+      const creatorId = body.creatorId!.trim();
+      if (creatorId === user.id) {
+        return new Response(JSON.stringify({ error: "You cannot tip yourself" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const { data: existingTip } = await supabase
+        .from("creator_tips")
+        .select("id")
+        .eq("payment_reference", reference)
+        .maybeSingle();
+
+      if (existingTip) {
+        return new Response(JSON.stringify({ success: true, alreadyVerified: true }), {
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const platformFeePesewas = Math.round(verifiedGrossPesewas * PLATFORM_TIP_FEE_RATE);
+      const netAmountPesewas = Math.max(0, verifiedGrossPesewas - platformFeePesewas);
+
+      const { error: tipInsertError } = await supabase.from("creator_tips").insert({
+        tipper_id: user.id,
+        creator_id: creatorId,
+        video_id: body.videoId || null,
+        currency: verifiedCurrency,
+        gross_amount_pesewas: verifiedGrossPesewas,
+        platform_fee_pesewas: platformFeePesewas,
+        net_amount_pesewas: netAmountPesewas,
+        payment_provider: provider,
+        payment_reference: reference,
+        message: body.tipMessage?.trim()?.slice(0, 120) || null,
+      });
+
+      if (tipInsertError) {
+        return new Response(JSON.stringify({ error: "Could not record creator tip" }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      return new Response(JSON.stringify({
+        success: true,
+        grossAmountPesewas: verifiedGrossPesewas,
+        platformFeePesewas,
+        netAmountPesewas,
+      }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
     // One subscription per verified payment reference (idempotent)

@@ -7,10 +7,11 @@ import type { Video } from '@/types';
 
 interface UploadScreenProps {
   onUploaded: (video: Video) => void;
+  initialSound?: { audioTrackId: string; audioTitle?: string | null } | null;
 }
 
 /** Video upload screen supporting local file uploads and direct URLs. */
-export function UploadScreen({ onUploaded }: UploadScreenProps) {
+export function UploadScreen({ onUploaded, initialSound }: UploadScreenProps) {
   const {
     mode,
     setMode,
@@ -26,6 +27,10 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
     setDuration,
     visibility,
     setVisibility,
+    commentsEnabled,
+    setCommentsEnabled,
+    coverTimestamp,
+    handleScrubCover,
     isBanned,
     banReason,
     selectedFile,
@@ -48,7 +53,7 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
     handleCustomPosterChange,
     handleCancelUpload,
     handleSubmit,
-  } = useVideoUploadForm(onUploaded);
+  } = useVideoUploadForm(onUploaded, initialSound);
 
   return (
     <div className="h-full overflow-y-auto overscroll-y-contain bg-black px-4 pt-8 pb-24">
@@ -132,6 +137,7 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
               previewThumbnail={previewThumbnail}
               thumbnailBlob={thumbnailBlob}
               duration={duration}
+              coverTimestamp={coverTimestamp}
               uploadProgress={uploadProgress}
               statusMessage={statusMessage}
               isDragging={isDragging}
@@ -144,6 +150,7 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
               onFileChange={(e) => void handleFileChange(e)}
               onClearFile={handleClearFile}
               onCustomPosterChange={handleCustomPosterChange}
+              onScrubCover={(s) => void handleScrubCover(s)}
               onCancelUpload={handleCancelUpload}
             />
           ) : (
@@ -183,6 +190,20 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
             visibility={visibility}
             onChange={setVisibility}
           />
+
+          <label className="flex cursor-pointer items-center justify-between rounded-xl border border-white/10 bg-surface-raised px-3.5 py-2.5">
+            <div>
+              <span className="block text-xs font-semibold text-white">Allow comments</span>
+              <span className="block text-[11px] text-white/45">Viewers can comment &amp; reply on this reel</span>
+            </div>
+            <input
+              type="checkbox"
+              checked={commentsEnabled}
+              onChange={(e) => setCommentsEnabled(e.target.checked)}
+              disabled={submitting}
+              className="h-4 w-4 accent-accent"
+            />
+          </label>
 
           {mode === 'url' && (
             <>

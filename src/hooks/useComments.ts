@@ -5,6 +5,7 @@ import type { Comment } from '@/types';
 export interface CommentWithAuthor extends Comment {
   helpfulCount: number;
   viewerFoundHelpful: boolean;
+  creatorLiked?: boolean;
   author: {
     display_name: string;
     avatar_url: string | null;
@@ -33,7 +34,7 @@ function enrichComment(comment: Comment, profile?: ProfileSummary): CommentWithA
   };
 }
 
-export function useComments(videoId: string, enabled = true) {
+export function useComments(videoId: string, enabled = true, videoOwnerId?: string | null) {
   const [comments, setComments] = useState<CommentWithAuthor[]>([]);
   const [loading, setLoading] = useState(false);
   const [posting, setPosting] = useState(false);
@@ -113,6 +114,7 @@ export function useComments(videoId: string, enabled = true) {
         comment_id: string;
         helpful_count?: number;
         viewer_liked?: boolean;
+        creator_liked?: boolean;
       }
       const reactionList = (reactions as CommentReactionPayload[] | null) ?? [];
       const reactionMap = new Map(reactionList.map((reaction) => [reaction.comment_id, reaction]));
@@ -121,6 +123,7 @@ export function useComments(videoId: string, enabled = true) {
         if (reaction) {
           comment.helpfulCount = Number(reaction.helpful_count) || 0;
           comment.viewerFoundHelpful = Boolean(reaction.viewer_liked);
+          comment.creatorLiked = Boolean(reaction.creator_liked);
         }
       });
       setComments(enriched);
@@ -230,9 +233,10 @@ export function useComments(videoId: string, enabled = true) {
         .maybeSingle();
 
       const isAdmin = profile?.role === 'admin' || profile?.role === 'moderator';
+      const isVideoOwner = Boolean(videoOwnerId && user.id === videoOwnerId);
 
       let deleteBuilder = supabase.from('comments').delete().eq('id', commentId);
-      if (!isAdmin) {
+      if (!isAdmin && !isVideoOwner) {
         deleteBuilder = deleteBuilder.eq('user_id', user.id);
       }
 
@@ -248,7 +252,7 @@ export function useComments(videoId: string, enabled = true) {
       setComments(previous);
       return { error: 'Could not remove that comment. Check your connection and try again.' };
     }
-  }, [comments]);
+  }, [comments, videoOwnerId]);
 
   const toggleHelpful = useCallback(async (commentId: string): Promise<{ error: string | null }> => {
     if (reactionRequestIdsRef.current.has(commentId)) return { error: null };
@@ -262,11 +266,13 @@ export function useComments(videoId: string, enabled = true) {
       if (!user) return { error: 'Sign in to mark comments helpful.' };
 
       optimisticUpdateApplied = true;
+      const isCreator = Boolean(videoOwnerId && user.id === videoOwnerId);
       setComments((current) => current.map((item) => item.id === commentId
         ? {
             ...item,
             helpfulCount: Math.max(0, item.helpfulCount + (item.viewerFoundHelpful ? -1 : 1)),
             viewerFoundHelpful: !item.viewerFoundHelpful,
+            creatorLiked: isCreator ? !item.viewerFoundHelpful : item.creatorLiked,
           }
         : item));
 
@@ -289,7 +295,7 @@ export function useComments(videoId: string, enabled = true) {
     } finally {
       reactionRequestIdsRef.current.delete(commentId);
     }
-  }, [comments]);
+  }, [comments, videoOwnerId]);
 
   return { comments, loading, posting, error, postComment, deleteComment, toggleHelpful, refetch: fetchComments };
 }

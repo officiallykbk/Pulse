@@ -9,6 +9,9 @@ import { SettingsScreen } from '@/components/SettingsScreen';
 import { SupportScreen } from '@/components/SupportScreen';
 import { EditProfileScreen } from '@/components/EditProfileScreen';
 import { AdminDashboard } from '@/components/AdminDashboard';
+import { CreatorStudioScreen } from '@/components/CreatorStudioScreen';
+import { NotificationsScreen } from '@/components/NotificationsScreen';
+import { SoundScreen } from '@/components/SoundScreen';
 import { TermsScreen } from '@/components/TermsScreen';
 import { PrivacyScreen } from '@/components/PrivacyScreen';
 import { SafetyCenterScreen } from '@/components/SafetyCenterScreen';
@@ -25,6 +28,7 @@ import { usePaymentReturn } from '@/hooks/usePaymentReturn';
 import { dailyActivity } from '@/lib/dailyActivity';
 import { trackGuestSessionStartOnce } from '@/lib/funnelTelemetry';
 import { ageVerificationService } from '@/services/ageVerification';
+import { getUnreadNotificationCount } from '@/services/notificationsService';
 import type { Video } from '@/types';
 import { APP_IDENTITY } from '@/config/appIdentity';
 import { toast } from 'sonner';
@@ -45,6 +49,8 @@ function App() {
   if (!loading) authReady.current = true;
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [uploadSound, setUploadSound] = useState<{ audioTrackId: string; audioTitle?: string | null } | null>(null);
 
   const handlePaymentReturnVerified = useCallback(() => {
     setUpgradeOpen(false);
@@ -86,6 +92,17 @@ function App() {
   useEffect(() => {
     if (view === 'profile' && user) void refreshUserVideos();
   }, [view, user, refreshUserVideos]);
+  useEffect(() => {
+    if (!user) {
+      setUnreadCount(0);
+      return;
+    }
+    let active = true;
+    void getUnreadNotificationCount().then((count) => {
+      if (active) setUnreadCount(count);
+    });
+    return () => { active = false; };
+  }, [user, view]);
 
   const requireAuth = useCallback((request: AuthRequest = { reason: 'sign-in' }) => {
     setAuthRequest({ ...request, visitKey: currentKey.current });
@@ -109,6 +126,7 @@ function App() {
       injectVideo(video);
     }
     setLatestUpload(video);
+    setUploadSound(null);
     setProfileRefreshKey((key) => key + 1);
     selectTab('profile');
     toast.success(
@@ -153,6 +171,7 @@ function App() {
         activeView={current.mainView}
         onChange={handleSelectTab}
         disabled={adLocked}
+        unreadCount={unreadCount}
       />
 
       <div className="device-column relative flex-1 bg-black">
@@ -174,6 +193,7 @@ function App() {
                 onBack={visit.view === 'watch' ? back : undefined}
                 backLabel={backLabel(parent)}
                 onOpenChannel={handleOpenChannel}
+                onOpenSound={(audioTrackId, audioTitle) => push({ view: 'sound', audioTrackId, audioTitle })}
                 onAdLockChange={setAdLocked}
                 onFeedSignal={visit.view === 'home' ? recordFeedSignal : (video, signal) => recordFeedSignal(video, signal)}
                 initialVideoId={visit.view === 'home' && resolvedVideoId === visit.videoId && !videos.some((video) => video.id === visit.videoId) ? undefined : visit.videoId}
@@ -202,7 +222,12 @@ function App() {
               />
             )}
 
-            {visit.view === 'upload' && user && <UploadScreen onUploaded={handleUploadSuccess} />}
+            {visit.view === 'upload' && user && (
+              <UploadScreen
+                onUploaded={handleUploadSuccess}
+                initialSound={uploadSound}
+              />
+            )}
 
             {visit.view === 'upload' && !user && (
               <div className="flex h-full overflow-y-auto overscroll-y-contain flex-col items-center justify-center bg-black px-6 pb-24">
@@ -239,9 +264,35 @@ function App() {
                 onSignOut={handleSignOut}
                 onOpenSettings={() => push({ view: 'settings' })}
                 onOpenEditProfile={() => push({ view: 'editProfile' })}
+                onOpenStudio={() => push({ view: 'studio' })}
                 refreshKey={profileRefreshKey}
                 onPlayVideo={handlePlayVideo}
                 onOpenChannel={handleOpenChannel}
+              />
+            )}
+
+            {visit.view === 'inbox' && (
+              <NotificationsScreen
+                signedIn={Boolean(user)}
+                onSignIn={() => requireAuth({ reason: 'sign-in' })}
+                onOpenVideo={(videoId) => push({ view: 'watch', videoId })}
+                onOpenChannel={handleOpenChannel}
+                onUnreadCountChange={setUnreadCount}
+              />
+            )}
+
+            {visit.view === 'studio' && <CreatorStudioScreen onBack={back} />}
+
+            {visit.view === 'sound' && (
+              <SoundScreen
+                audioTrackId={visit.audioTrackId}
+                audioTitle={visit.audioTitle}
+                onBack={back}
+                onPlayVideo={handlePlayVideo}
+                onUseSound={(sound) => {
+                  setUploadSound(sound);
+                  selectTab('upload');
+                }}
               />
             )}
 
@@ -287,6 +338,7 @@ function App() {
       <BottomNav
         activeView={current.mainView}
         disabled={adLocked}
+        unreadCount={unreadCount}
         onChange={handleSelectTab}
       />
       </div>

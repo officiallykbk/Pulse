@@ -15,7 +15,10 @@ import type { Video, VideoVisibility } from '@/types';
 export type UploadMode = 'file' | 'url';
 
 /** Manages state, validation, metadata extraction, and submission for the video upload form. */
-export function useVideoUploadForm(onUploaded: (video: Video) => void) {
+export function useVideoUploadForm(
+  onUploaded: (video: Video) => void,
+  initialSound?: { audioTrackId: string; audioTitle?: string | null } | null
+) {
   const [mode, setMode] = useState<UploadMode>('file');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -23,6 +26,8 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
   const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [duration, setDuration] = useState('');
   const [visibility, setVisibility] = useState<VideoVisibility>('public');
+  const [commentsEnabled, setCommentsEnabled] = useState(true);
+  const [coverTimestamp, setCoverTimestamp] = useState(1);
 
   const [isBanned, setIsBanned] = useState(false);
   const [banReason, setBanReason] = useState<string | null>(null);
@@ -156,6 +161,18 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
     }
   };
 
+  const handleScrubCover = async (seconds: number) => {
+    setCoverTimestamp(seconds);
+    if (!selectedFile) return;
+    try {
+      const meta = await extractVideoMetadataAndThumbnail(selectedFile, seconds);
+      if (meta.thumbnailDataUrl) setPreviewThumbnail(meta.thumbnailDataUrl);
+      if (meta.thumbnailBlob) setThumbnailBlob(meta.thumbnailBlob);
+    } catch {
+      // Non-blocking in headless environments
+    }
+  };
+
   const handleCancelUpload = () => {
     if (abortControllerRef.current) {
       abortControllerRef.current.abort();
@@ -231,8 +248,9 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
       const client = accountSupabase || supabase;
       const isActive = visibility !== 'private';
       const isDirectHls = !isFileUploaded && finalVideoUrl.toLowerCase().includes('.m3u8');
+      const newVideoId = crypto.randomUUID();
       const videoRecord = {
-        id: crypto.randomUUID(),
+        id: newVideoId,
         title: title.trim(),
         description: description.trim() || null,
         tags: [...new Set([...(title.match(/#[\p{L}\p{N}_]+/gu) ?? []), ...(description.match(/#[\p{L}\p{N}_]+/gu) ?? [])]
@@ -243,6 +261,9 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
         status: 'published' as const,
         is_active: isActive,
         visibility,
+        comments_enabled: commentsEnabled,
+        audio_track_id: initialSound?.audioTrackId || `orig:${newVideoId}`,
+        audio_title: initialSound?.audioTitle || 'Original sound',
         thumbnail_url: finalThumbnailUrl,
         duration_seconds: duration ? parseInt(duration, 10) : 0,
         uploader_id: user.id,
@@ -299,6 +320,10 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
     setDuration,
     visibility,
     setVisibility,
+    commentsEnabled,
+    setCommentsEnabled,
+    coverTimestamp,
+    handleScrubCover,
     isBanned,
     banReason,
     selectedFile,

@@ -1,7 +1,8 @@
-import { memo, useCallback } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { Heart, Volume2, VolumeX } from 'lucide-react';
 import { AgeGateModal } from '@/components/AgeGateModal';
 import { CommentsSheet } from '@/components/CommentsSheet';
+import { TipCreatorModal } from '@/components/TipCreatorModal';
 import type { RequireAuth } from '@/lib/authIntent';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import { TrustConversionModal } from '@/components/TrustConversionModal';
@@ -21,6 +22,7 @@ interface VideoCardProps {
   tier: UserTier;
   onRequireAuth: RequireAuth;
   onOpenChannel?: (creator: CreatorPreview) => void;
+  onOpenSound?: (audioTrackId: string, audioTitle: string) => void;
   onFeedSignal?: (video: Video, signal: FeedSignalType) => void;
   shareUrl?: string;
 }
@@ -33,9 +35,11 @@ export const VideoCard = memo(function VideoCard({
   tier,
   onRequireAuth,
   onOpenChannel,
+  onOpenSound,
   onFeedSignal,
   shareUrl,
 }: VideoCardProps) {
+  const [tipOpen, setTipOpen] = useState(false);
   const {
     liked,
     likeCount,
@@ -121,9 +125,12 @@ export const VideoCard = memo(function VideoCard({
         creatorName={creatorName}
         title={video.title}
         description={video.description}
+        audioTrackId={video.audio_track_id}
+        audioTitle={video.audio_title}
         expanded={captionExpanded}
         onToggleExpand={() => setCaptionExpanded((expanded) => !expanded)}
         onOpenChannel={handleOpenChannel}
+        onOpenSound={onOpenSound}
       />
 
       <VideoActionRail
@@ -144,6 +151,13 @@ export const VideoCard = memo(function VideoCard({
         onLikeClick={handleLikeClick}
         onCommentClick={handleCommentClick}
         onSaveClick={() => void handleSaveVideo()}
+        onTipClick={video.uploader_id ? () => {
+          if (tier === 'anonymous') {
+            onRequireAuth({ reason: 'sign-in', resume: () => setTipOpen(true) });
+          } else {
+            setTipOpen(true);
+          }
+        } : undefined}
         onOptionsClick={() => setOptionsOpen(true)}
       />
 
@@ -177,6 +191,9 @@ export const VideoCard = memo(function VideoCard({
 
       <CommentsSheet
         videoId={video.id}
+        videoOwnerId={video.uploader_id}
+        commentsEnabled={video.comments_enabled !== false}
+        pinnedCommentId={video.pinned_comment_id ?? null}
         open={commentsOpen}
         onClose={() => setCommentsOpen(false)}
         onRequireAuth={onRequireAuth}
@@ -186,6 +203,16 @@ export const VideoCard = memo(function VideoCard({
           onOpenChannel?.(creator);
         }}
       />
+
+      {video.uploader_id && (
+        <TipCreatorModal
+          open={tipOpen}
+          creatorId={video.uploader_id}
+          creatorName={creatorName}
+          videoId={video.id}
+          onClose={() => setTipOpen(false)}
+        />
+      )}
 
       <AgeGateModal
         open={ageModalOpen}

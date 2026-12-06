@@ -54,6 +54,40 @@ export async function setVideoVisibility(
 }
 
 /**
+ * Enables or disables viewer comments on a creator's own video.
+ */
+export async function setVideoCommentsEnabled(
+  videoId: string,
+  commentsEnabled: boolean
+): Promise<void> {
+  const { error } = await supabase
+    .from('videos')
+    .update({ comments_enabled: commentsEnabled })
+    .eq('id', videoId);
+
+  if (error) {
+    throw new Error(`Failed to update comment settings: ${error.message}`);
+  }
+}
+
+/**
+ * Pins or unpins a top-level comment on a creator's own video.
+ */
+export async function setPinnedComment(
+  videoId: string,
+  commentId: string | null
+): Promise<void> {
+  const { error } = await supabase
+    .from('videos')
+    .update({ pinned_comment_id: commentId })
+    .eq('id', videoId);
+
+  if (error) {
+    throw new Error(`Failed to update pinned comment: ${error.message}`);
+  }
+}
+
+/**
  * Updates video title, description, and re-derives hashtags.
  */
 export async function updateVideoDetails(

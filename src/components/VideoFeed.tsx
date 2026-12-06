@@ -31,6 +31,7 @@ interface VideoFeedProps {
   backLabel?: string;
   onActiveVideoChange?: (videoId: string) => void;
   onOpenChannel?: (creator: CreatorPreview) => void;
+  onOpenSound?: (audioTrackId: string, audioTitle: string) => void;
   onAdLockChange?: (locked: boolean) => void;
   onFeedSignal?: (video: Video, signal: FeedSignalType, activeVideoIndex?: number) => void;
   initialVideoId?: string | null;
@@ -52,6 +53,7 @@ export function VideoFeed({
   backLabel,
   onActiveVideoChange,
   onOpenChannel,
+  onOpenSound,
   onAdLockChange,
   onFeedSignal,
   initialVideoId,
@@ -332,6 +334,7 @@ export function VideoFeed({
                       tier={tier}
                       onRequireAuth={onRequireAuth}
                       onOpenChannel={onOpenChannel}
+                      onOpenSound={onOpenSound}
                       onFeedSignal={handleFeedSignal}
                       shareUrl={shareOrigin ? new URL(`/watch/${item.video.id}`, shareOrigin).toString() : undefined}
                     />

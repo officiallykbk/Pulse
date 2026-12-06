@@ -1,10 +1,28 @@
 import { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, Eye, EyeOff, Film, Loader2, Pencil, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  Eye,
+  EyeOff,
+  Film,
+  Loader2,
+  MessageCircle,
+  MessageCircleOff,
+  Pencil,
+  Sparkles,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import { useModalNavigation } from '@/hooks/useModalNavigation';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import {
+  getCreatorVideoInsights,
+  type CreatorVideoInsights,
+} from '@/services/creatorStudioService';
+import {
+  setVideoCommentsEnabled,
   setVideoVisibility,
   updateVideoDetails,
   deleteVideoAsCreator,
@@ -19,7 +37,7 @@ interface CreatorVideoManageModalProps {
   onVideoDeleted?: (videoId: string) => void;
 }
 
-type ViewMode = 'menu' | 'edit' | 'confirm_delete';
+type ViewMode = 'menu' | 'insights' | 'edit' | 'confirm_delete';
 
 /** Bottom sheet modal allowing creators to hide, edit, or delete their uploaded videos. */
 export function CreatorVideoManageModal({
@@ -34,6 +52,8 @@ export function CreatorVideoManageModal({
 
   const [mode, setMode] = useState<ViewMode>('menu');
   const [loading, setLoading] = useState(false);
+  const [insights, setInsights] = useState<CreatorVideoInsights | null>(null);
+  const [loadingInsights, setLoadingInsights] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
 
@@ -41,6 +61,7 @@ export function CreatorVideoManageModal({
     if (video) {
       setEditTitle(video.title);
       setEditDescription(video.description || '');
+      setInsights(null);
       setMode('menu');
     }
   }, [video]);
@@ -83,6 +104,50 @@ export function CreatorVideoManageModal({
   const handleToggleVisibility = () => {
     const nextVisibility: VideoVisibility = isCurrentlyPrivate ? 'public' : 'private';
     void handleSelectVisibility(nextVisibility);
+  };
+
+  const commentsEnabled = video.comments_enabled !== false;
+
+  const handleToggleComments = async () => {
+    setLoading(true);
+    try {
+      const next = !commentsEnabled;
+      await setVideoCommentsEnabled(video.id, next);
+      onVideoUpdated?.({ ...video, comments_enabled: next });
+      toast.success(next ? 'Comments turned on' : 'Comments turned off');
+    } catch (err) {
+      toast.error((err as Error).message || 'Failed to update comment settings');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleOpenInsights = async () => {
+    setMode('insights');
+    if (insights) return;
+    setLoadingInsights(true);
+    try {
+      const data = await getCreatorVideoInsights(video.id);
+      setInsights(data);
+    } catch {
+      setInsights({
+        video_id: video.id,
+        impressions: video.view_count,
+        views: video.view_count,
+        completes: 0,
+        skips: 0,
+        completion_rate: 0,
+        likes: video.like_count,
+        saves: 0,
+        shares: video.share_count,
+        comments: video.comment_count,
+        median_first_frame_ms: null,
+        small_creator_boost_active: video.view_count < 20,
+        hidden_audience_eligible: video.view_count < 50,
+      });
+    } finally {
+      setLoadingInsights(false);
+    }
   };
 
   const handleSaveDetails = async (e: React.FormEvent) => {
@@ -155,6 +220,7 @@ export function CreatorVideoManageModal({
         <div className="mb-4 flex items-center justify-between">
           <h2 id="manage-video-title" className="text-base font-bold text-white">
             {mode === 'menu' && 'Manage Video'}
+            {mode === 'insights' && 'Video Insights'}
             {mode === 'edit' && 'Edit Video Details'}
             {mode === 'confirm_delete' && 'Delete Video'}
           </h2>
@@ -261,6 +327,46 @@ export function CreatorVideoManageModal({
               </div>
             </button>
 
+            {/* Video Insights */}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleOpenInsights()}
+              className="flex w-full items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:bg-white/[0.07] disabled:opacity-50"
+            >
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                <BarChart3 className="h-4 w-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-white">Video Insights</div>
+                <div className="mt-0.5 text-xs text-white/50">
+                  Impressions, completion rate, saves, and shares.
+                </div>
+              </div>
+            </button>
+
+            {/* Comments Toggle */}
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleToggleComments()}
+              className="flex w-full items-start gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3 text-left transition hover:bg-white/[0.07] disabled:opacity-50"
+            >
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white">
+                {commentsEnabled ? <MessageCircleOff className="h-4 w-4" /> : <MessageCircle className="h-4 w-4" />}
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold text-white">
+                  {commentsEnabled ? 'Turn Off Comments' : 'Turn On Comments'}
+                </div>
+                <div className="mt-0.5 text-xs text-white/50">
+                  {commentsEnabled
+                    ? 'Stop new comments from being posted on this reel.'
+                    : 'Allow viewers to comment on this reel again.'}
+                </div>
+              </div>
+            </button>
+
             {/* Edit Details */}
             <button
               type="button"
@@ -296,6 +402,76 @@ export function CreatorVideoManageModal({
                 </div>
               </div>
             </button>
+          </div>
+        )}
+
+        {/* View Mode: Insights */}
+        {mode === 'insights' && (
+          <div className="space-y-3">
+            {loadingInsights ? (
+              <div className="flex items-center justify-center py-8">
+                <Loader2 className="h-6 w-6 animate-spin text-accent" />
+              </div>
+            ) : insights ? (
+              <>
+                {(insights.small_creator_boost_active || insights.hidden_audience_eligible) && (
+                  <div className="flex items-center gap-2 rounded-xl border border-accent/25 bg-accent/10 px-3 py-2 text-xs text-white/85">
+                    <Sparkles className="h-4 w-4 shrink-0 text-accent" />
+                    <span>
+                      {insights.small_creator_boost_active
+                        ? 'Eligible for Small-Creator Discovery Boost (<20 views)'
+                        : 'Eligible for Hidden Audience Top-10% Boost (<50 views)'}
+                    </span>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-3 gap-2">
+                  <div className="rounded-xl bg-surface-elevated p-3 text-center">
+                    <p className="text-lg font-bold tabular-nums text-white">{insights.impressions}</p>
+                    <p className="text-[10px] text-white/45">Impressions</p>
+                  </div>
+                  <div className="rounded-xl bg-surface-elevated p-3 text-center">
+                    <p className="text-lg font-bold tabular-nums text-white">{insights.views}</p>
+                    <p className="text-[10px] text-white/45">Views</p>
+                  </div>
+                  <div className="rounded-xl bg-surface-elevated p-3 text-center">
+                    <p className="text-lg font-bold tabular-nums text-accent">
+                      {Math.round(insights.completion_rate * 100)}%
+                    </p>
+                    <p className="text-[10px] text-white/45">Watched Full</p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2">
+                  <div className="rounded-xl bg-surface-elevated p-2.5 text-center">
+                    <p className="text-sm font-bold tabular-nums text-white">{insights.likes}</p>
+                    <p className="text-[10px] text-white/45">Likes</p>
+                  </div>
+                  <div className="rounded-xl bg-surface-elevated p-2.5 text-center">
+                    <p className="text-sm font-bold tabular-nums text-white">{insights.saves}</p>
+                    <p className="text-[10px] text-white/45">Saves</p>
+                  </div>
+                  <div className="rounded-xl bg-surface-elevated p-2.5 text-center">
+                    <p className="text-sm font-bold tabular-nums text-white">{insights.shares}</p>
+                    <p className="text-[10px] text-white/45">Shares</p>
+                  </div>
+                  <div className="rounded-xl bg-surface-elevated p-2.5 text-center">
+                    <p className="text-sm font-bold tabular-nums text-white">{insights.comments}</p>
+                    <p className="text-[10px] text-white/45">Comments</p>
+                  </div>
+                </div>
+              </>
+            ) : null}
+
+            <div className="flex justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setMode('menu')}
+                className="rounded-xl bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/15"
+              >
+                Back
+              </button>
+            </div>
           </div>
         )}
 

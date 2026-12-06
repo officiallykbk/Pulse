@@ -99,7 +99,10 @@ export function validateVideoDuration(durationSeconds: number): { valid: boolean
  * Extracts duration, resolution, and a preview thumbnail frame from a client-side video file
  * using an off-screen HTML5 video element and canvas.
  */
-export async function extractVideoMetadataAndThumbnail(file: File): Promise<VideoMetadata> {
+export async function extractVideoMetadataAndThumbnail(
+  file: File,
+  seekTimeSeconds?: number
+): Promise<VideoMetadata> {
   return new Promise((resolve) => {
     let settled = false;
     // eslint-disable-next-line prefer-const
@@ -169,8 +172,12 @@ export async function extractVideoMetadataAndThumbnail(file: File): Promise<Vide
     video.onloadedmetadata = () => {
       const durationSeconds = Math.round(video.duration) || 0;
 
-      // Seek to 1 second or midpoint to avoid leading black frames
-      video.currentTime = Math.min(1.0, durationSeconds > 0 ? durationSeconds / 2 : 0);
+      // Seek to requested cover timestamp, or 1 second / midpoint to avoid leading black frames
+      if (typeof seekTimeSeconds === 'number' && Number.isFinite(seekTimeSeconds) && seekTimeSeconds >= 0) {
+        video.currentTime = durationSeconds > 0 ? Math.min(seekTimeSeconds, Math.max(0, durationSeconds - 0.1)) : seekTimeSeconds;
+      } else {
+        video.currentTime = Math.min(1.0, durationSeconds > 0 ? durationSeconds / 2 : 0);
+      }
     };
 
     video.onseeked = () => {

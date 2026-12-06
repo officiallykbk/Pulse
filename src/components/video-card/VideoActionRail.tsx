@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Bookmark, Check, Heart, MessageCircle, Plus, Send } from 'lucide-react';
+import { Bookmark, Check, Gift, Heart, MessageCircle, Plus, Send } from 'lucide-react';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
 
 function formatCount(n: number) {
@@ -27,6 +27,7 @@ interface VideoActionRailProps {
   onCommentClick: () => void;
   onSaveClick: () => void;
   onOptionsClick: () => void;
+  onTipClick?: () => void;
 }
 
 const ACTION_BUTTON_CLASS =
@@ -56,6 +57,7 @@ export const VideoActionRail = memo(function VideoActionRail({
   onCommentClick,
   onSaveClick,
   onOptionsClick,
+  onTipClick,
 }: VideoActionRailProps) {
   return (
     <div
@@ -129,6 +131,18 @@ export const VideoActionRail = memo(function VideoActionRail({
         <Bookmark className={`${ACTION_ICON_CLASS} ${saved ? 'fill-white text-white' : 'text-white'}`} strokeWidth={2} />
         <span className={ACTION_COUNT_CLASS}>{saved ? 'Saved' : 'Save'}</span>
       </button>
+
+      {uploaderId && onTipClick && (
+        <button
+          type="button"
+          onClick={onTipClick}
+          aria-label={`Dash @${creatorName}`}
+          className={ACTION_BUTTON_CLASS}
+        >
+          <Gift className={`${ACTION_ICON_CLASS} text-amber-300`} strokeWidth={2} />
+          <span className={ACTION_COUNT_CLASS}>Dash</span>
+        </button>
+      )}
 
       <button
         onClick={onOptionsClick}

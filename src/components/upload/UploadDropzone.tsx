@@ -7,6 +7,7 @@ interface UploadDropzoneProps {
   previewThumbnail: string | null;
   thumbnailBlob: Blob | null;
   duration: string;
+  coverTimestamp?: number;
   uploadProgress: UploadProgress | null;
   statusMessage: string | null;
   isDragging: boolean;
@@ -19,6 +20,7 @@ interface UploadDropzoneProps {
   onFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onClearFile: () => void;
   onCustomPosterChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onScrubCover?: (seconds: number) => void;
   onCancelUpload: () => void;
 }
 
@@ -28,6 +30,7 @@ export function UploadDropzone({
   previewThumbnail,
   thumbnailBlob,
   duration,
+  coverTimestamp = 1,
   uploadProgress,
   statusMessage,
   isDragging,
@@ -40,8 +43,10 @@ export function UploadDropzone({
   onFileChange,
   onClearFile,
   onCustomPosterChange,
+  onScrubCover,
   onCancelUpload,
 }: UploadDropzoneProps) {
+  const durationSeconds = parseInt(duration, 10) || 0;
   return (
     <div>
       <label className="mb-1.5 block text-sm font-medium text-white/80">Video File</label>
@@ -105,6 +110,27 @@ export function UploadDropzone({
               <X className="h-4 w-4" />
             </button>
           </div>
+
+          {/* Cover frame scrubber */}
+          {durationSeconds > 1 && onScrubCover && (
+            <div className="mt-3 border-t border-white/10 pt-2.5">
+              <div className="mb-1 flex items-center justify-between text-[11px] text-white/55">
+                <label htmlFor="cover-frame-scrubber">Pick cover frame</label>
+                <span className="tabular-nums text-white/75">{Math.min(coverTimestamp, durationSeconds)}s / {durationSeconds}s</span>
+              </div>
+              <input
+                id="cover-frame-scrubber"
+                type="range"
+                min={0}
+                max={Math.max(1, durationSeconds - 1)}
+                step={1}
+                disabled={submitting}
+                value={Math.min(coverTimestamp, Math.max(1, durationSeconds - 1))}
+                onChange={(e) => onScrubCover(Number(e.target.value))}
+                className="w-full accent-accent"
+              />
+            </div>
+          )}
 
           {/* Custom poster image option */}
           <div className="mt-3 flex items-center justify-between border-t border-white/10 pt-2.5">
