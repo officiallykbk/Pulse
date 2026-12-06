@@ -88,7 +88,17 @@ describe('creatorVideoService', () => {
       expect(eqUpdateMock).toHaveBeenCalledWith('id', 'v-123');
     });
 
-    it('restores video to public view by setting visibility=age_restricted and is_active=true', async () => {
+    it('restores video to public view by setting visibility=public and is_active=true', async () => {
+      await setVideoVisibility('v-123', 'public');
+
+      expect(updateMock).toHaveBeenCalledWith({
+        visibility: 'public',
+        is_active: true,
+      });
+      expect(eqUpdateMock).toHaveBeenCalledWith('id', 'v-123');
+    });
+
+    it('restores video to 18+ view by setting visibility=age_restricted and is_active=true', async () => {
       await setVideoVisibility('v-123', 'age_restricted');
 
       expect(updateMock).toHaveBeenCalledWith({

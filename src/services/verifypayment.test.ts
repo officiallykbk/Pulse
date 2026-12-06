@@ -219,4 +219,39 @@ describe('verifypayment edge function (server-side payment verification)', () =>
     const res = await handler(postRequest({ reference: 'ref-1' }));
     expect(res.status).toBe(502);
   });
+
+  it('initiates Stripe Checkout with $0.99 (99c) and literal {CHECKOUT_SESSION_ID} in success_url', async () => {
+    envVars.STRIPE_SECRET_KEY = 'sk_test_stripe_123';
+    let capturedBody = '';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url, init) => {
+        capturedBody = String(init?.body || '');
+        return new Response(
+          JSON.stringify({ id: 'cs_test_99', url: 'https://checkout.stripe.com/c/pay/cs_test_99' }),
+          { status: 200 }
+        );
+      })
+    );
+
+    const res = await handler(
+      postRequest({
+        action: 'initiate',
+        provider: 'stripe',
+        reference: 'pulse_st_1',
+        amount: 99,
+        currency: 'USD',
+        email: 'card@pulse.video',
+      })
+    );
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body.sessionId).toBe('cs_test_99');
+    expect(decodeURIComponent(capturedBody)).toContain(
+      'success_url=https://pulse.video?payment=success&provider=stripe&session_id={CHECKOUT_SESSION_ID}'
+    );
+    expect(decodeURIComponent(capturedBody)).toContain(
+      'line_items[0][price_data][unit_amount]=99'
+    );
+  });
 });

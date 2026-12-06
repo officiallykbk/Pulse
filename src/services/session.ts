@@ -26,6 +26,7 @@ export interface AuthResult {
 
 export interface SessionModule {
   bootstrap(): Promise<SessionSnapshot>;
+  refresh(): Promise<SessionSnapshot>;
   signIn(email: string, password: string): Promise<AuthResult>;
   signUp(email: string, password: string): Promise<AuthResult>;
   signOut(): Promise<void>;
@@ -164,6 +165,12 @@ class ProductionSessionService implements SessionModule {
       // Offline, network error, or localStorage access blocked: ignore
     }
     return false;
+  }
+
+  async refresh(): Promise<SessionSnapshot> {
+    this.bootstrapped = false;
+    this.bootstrapPromise = null;
+    return this.bootstrap();
   }
 
   async bootstrap(): Promise<SessionSnapshot> {
@@ -415,6 +422,10 @@ export class InMemorySessionService implements SessionModule {
   }
 
   async bootstrap(): Promise<SessionSnapshot> {
+    return this.snapshot;
+  }
+
+  async refresh(): Promise<SessionSnapshot> {
     return this.snapshot;
   }
 

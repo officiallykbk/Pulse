@@ -38,9 +38,12 @@ describe('CreatorVideoManageModal', () => {
 
     expect(screen.getByRole('heading', { name: 'Manage Video' })).toBeInTheDocument();
     expect(screen.getByText('Accra Highlife Jam #accra')).toBeInTheDocument();
-    expect(screen.getByText('Public')).toBeInTheDocument();
+    expect(screen.getByText('18+ Restricted')).toBeInTheDocument();
     expect(screen.getByText(/120 views · 34 likes/)).toBeInTheDocument();
 
+    expect(screen.getByRole('button', { name: 'Public' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '18+ Only' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Private' })).toBeInTheDocument();
     expect(screen.getByText('Hide from Public')).toBeInTheDocument();
     expect(screen.getByText('Edit Title & Caption')).toBeInTheDocument();
     expect(screen.getByText('Delete Video')).toBeInTheDocument();
@@ -117,6 +120,38 @@ describe('CreatorVideoManageModal', () => {
     expect(screen.getByText('Make Public')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('Make Public'));
+
+    await waitFor(() => {
+      expect(setVisibilitySpy).toHaveBeenCalledWith('video-123', 'public');
+      expect(onUpdated).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'video-123',
+          visibility: 'public',
+          is_active: true,
+        })
+      );
+    });
+  });
+
+  it('allows switching directly between Public and 18+ Only visibility', async () => {
+    const publicVideo: Video = {
+      ...mockVideo,
+      visibility: 'public',
+      is_active: true,
+    };
+    const setVisibilitySpy = vi.spyOn(creatorVideoService, 'setVideoVisibility').mockResolvedValue(undefined);
+    const onUpdated = vi.fn();
+
+    render(
+      <CreatorVideoManageModal
+        video={publicVideo}
+        open={true}
+        onClose={vi.fn()}
+        onVideoUpdated={onUpdated}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: '18+ Only' }));
 
     await waitFor(() => {
       expect(setVisibilitySpy).toHaveBeenCalledWith('video-123', 'age_restricted');

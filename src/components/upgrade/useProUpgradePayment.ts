@@ -5,6 +5,7 @@ import { generateReference, openCheckout, verifyPayment as verifyPaystack } from
 import { createStripeSession } from '@/services/stripe';
 
 const PRO_PRICE_PESEWAS = 1000; // GHS 10.00/month
+const PRO_PRICE_USD_CENTS = 99; // $0.99/month
 
 interface UseProUpgradePaymentOptions {
   open: boolean;
@@ -136,7 +137,7 @@ export function useProUpgradePayment({
     try {
       const session = await createStripeSession({
         email: email || 'subscriber@pulse.video',
-        amount: 1000,
+        amount: PRO_PRICE_USD_CENTS,
         currency: 'USD',
       });
 

@@ -20,8 +20,9 @@ export const MAX_VIDEO_DURATION_SECONDS = 600; // 10 minutes max (TikTok audit M
 export const ALLOWED_VIDEO_TYPES = [
   'video/mp4',
   'video/webm',
+  'video/quicktime',
 ];
-export const ALLOWED_VIDEO_EXTENSIONS = ['mp4', 'webm'];
+export const ALLOWED_VIDEO_EXTENSIONS = ['mp4', 'webm', 'mov'];
 
 export const MAX_POSTER_FILE_SIZE_BYTES = 5 * 1024 * 1024; // 5MB limit
 export const ALLOWED_IMAGE_TYPES = [
@@ -49,7 +50,7 @@ export function validateVideoFile(file: File): { valid: boolean; error: string |
   if (!typeMatches && !extMatches) {
     return {
       valid: false,
-      error: 'Unsupported file format. Only MP4 and WebM videos are supported.',
+      error: 'Unsupported file format. Only MP4, WebM, and MOV videos are supported.',
     };
   }
 
@@ -254,6 +255,15 @@ export async function uploadVideoFile(
   }
 
   // 1. Attempt upload via first-party signed URL
+  const inferredExt = file.name.split('.').pop()?.toLowerCase() || 'mp4';
+  const effectiveMimeType =
+    file.type ||
+    (inferredExt === 'mov'
+      ? 'video/quicktime'
+      : inferredExt === 'webm'
+      ? 'video/webm'
+      : 'video/mp4');
+
   try {
     const csrf = sessionService.getCsrfToken();
     const signRes = await fetch('/api/uploads/sign', {
@@ -266,7 +276,7 @@ export async function uploadVideoFile(
       body: JSON.stringify({
         fileName: file.name,
         fileSize: file.size,
-        mimeType: file.type,
+        mimeType: effectiveMimeType,
         prefix: 'raw',
       }),
     });
@@ -284,7 +294,7 @@ export async function uploadVideoFile(
           if (typeof XMLHttpRequest !== 'undefined') {
             const xhr = new XMLHttpRequest();
             xhr.open('PUT', data.uploadUrl!);
-            xhr.setRequestHeader('Content-Type', file.type);
+            xhr.setRequestHeader('Content-Type', effectiveMimeType);
 
             if (signal) {
               signal.addEventListener('abort', () => {
@@ -320,7 +330,7 @@ export async function uploadVideoFile(
             // Headless / fetch environment
             fetch(data.uploadUrl!, {
               method: 'PUT',
-              headers: { 'Content-Type': file.type },
+              headers: { 'Content-Type': effectiveMimeType },
               body: file,
               signal,
             })

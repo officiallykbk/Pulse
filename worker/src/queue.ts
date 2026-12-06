@@ -99,7 +99,10 @@ export class JobQueue {
     console.log(`[${this.config.workerId}] Processing job for video: ${videoId} ("${job.title}")`);
 
     const jobTempDir = path.join(this.config.tempDir, videoId);
-    const sourceFilePath = path.join(jobTempDir, 'source.mp4');
+    const rawSource = job.raw_video_url || job.video_url;
+    const rawExtMatch = rawSource.split('?')[0].match(/\.(mp4|webm|mov)$/i);
+    const sourceExt = rawExtMatch ? `.${rawExtMatch[1].toLowerCase()}` : '.mp4';
+    const sourceFilePath = path.join(jobTempDir, `source${sourceExt}`);
     const outputDir = path.join(jobTempDir, 'hls_output');
 
     // Start background heartbeat every 20 seconds so worker lease never expires
@@ -122,7 +125,6 @@ export class JobQueue {
     try {
       await fs.mkdir(jobTempDir, { recursive: true });
 
-      const rawSource = job.raw_video_url || job.video_url;
       console.log(`[${this.config.workerId}] Downloading raw source from ${rawSource}...`);
       await this.storage.downloadRawVideo(rawSource, sourceFilePath);
 
@@ -135,15 +137,16 @@ export class JobQueue {
       const finalMasterUrl = urls.cdnMasterM3u8Url || urls.masterM3u8Url;
       const finalPosterUrl = urls.cdnPosterUrl || urls.posterUrl;
       const resolutionNames = transcodeResult.variants.map((v) => v.name);
+      const shouldActivate = job.visibility !== 'private';
 
       console.log(`[${this.config.workerId}] Transcoding succeeded! Final master URL: ${finalMasterUrl}`);
 
-      // 4. Queue transcoded video for mandatory administrative review before publication
+      // 4. Publish transcoded video immediately (open-season auto-publish; reviewed_at stays null for async review)
       const { error: updateError } = await this.supabase
         .from('videos')
         .update({
-          status: 'pending_review',
-          is_active: false,
+          status: 'published',
+          is_active: shouldActivate,
           video_url: finalMasterUrl,
           hls_master_url: finalMasterUrl,
           thumbnail_url: finalPosterUrl,
@@ -158,18 +161,19 @@ export class JobQueue {
         .eq('id', videoId);
 
       if (updateError) {
-        throw new Error(`Failed to update video record to 'pending_review': ${updateError.message}`);
+        throw new Error(`Failed to update video record to 'published': ${updateError.message}`);
       }
 
-      console.log(`[${this.config.workerId}] Video ${videoId} queued as PENDING_REVIEW.`);
+      console.log(`[${this.config.workerId}] Video ${videoId} published LIVE (active=${shouldActivate}).`);
     } catch (err) {
       const errMsg = (err as Error).message || 'Unknown transcoding error';
       console.error(`[${this.config.workerId}] Transcoding failed for ${videoId}:`, errMsg);
 
+      const wasAlreadyPublished = job.status === 'published';
       await this.supabase
         .from('videos')
         .update({
-          status: 'failed',
+          status: wasAlreadyPublished ? 'published' : 'failed',
           error_message: errMsg.slice(0, 500),
           locked_by: null,
           locked_at: null,

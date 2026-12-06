@@ -3,7 +3,7 @@ interface Env {
 }
 
 const PUBLIC_BUCKETS = new Set(['videos', 'avatars']);
-const PUBLIC_EXTENSIONS = new Set(['mp4', 'webm', 'webp', 'jpg', 'jpeg', 'png', 'm3u8', 'ts']);
+const PUBLIC_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'webp', 'jpg', 'jpeg', 'png', 'm3u8', 'ts']);
 const CACHE_SECONDS = 31_536_000;
 
 function normalizedSegments(rawPath: string | string[] | undefined): string[] | null {
@@ -39,6 +39,9 @@ export async function onRequest({
   const segments = normalizedSegments(params.path);
   if (!segments || segments.length < 2 || !PUBLIC_BUCKETS.has(segments[0])) {
     return new Response('Not found', { status: 404 });
+  }
+  if (segments[0] === 'videos' && segments[1] === 'restricted') {
+    return new Response('Forbidden', { status: 403 });
   }
   const extension = segments[segments.length - 1]?.split('.').pop()?.toLowerCase() ?? '';
   if (!PUBLIC_EXTENSIONS.has(extension)) return new Response('Unsupported media type', { status: 415 });

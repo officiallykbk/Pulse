@@ -233,7 +233,7 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
       expect(claimed).toBeNull();
     });
 
-    it('marks transcoded jobs as pending_review with is_active=false so unreviewed videos never enter the feed', async () => {
+    it('publishes transcoded jobs immediately (is_active=true for non-private, false for private)', async () => {
       const updatePayloadSpy = vi.fn().mockReturnValue({
         eq: vi.fn().mockResolvedValue({ error: null }),
       });
@@ -267,14 +267,35 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
       await queue.processJob({
         id: 'vid-review-1',
         title: 'Creator Upload',
-        video_url: 'raw/vid-review-1.mp4',
+        video_url: 'raw/vid-review-1.mov',
         status: 'processing',
         visibility: 'age_restricted',
       });
 
+      expect(internalQueue.storage.downloadRawVideo).toHaveBeenCalledWith(
+        'raw/vid-review-1.mov',
+        expect.stringMatching(/source\.mov$/)
+      );
       expect(updatePayloadSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          status: 'pending_review',
+          status: 'published',
+          is_active: true,
+          duration_seconds: 14,
+        })
+      );
+
+      updatePayloadSpy.mockClear();
+      await queue.processJob({
+        id: 'vid-private-2',
+        title: 'Private Creator Upload',
+        video_url: 'raw/vid-private-2.mp4',
+        status: 'processing',
+        visibility: 'private',
+      });
+
+      expect(updatePayloadSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'published',
           is_active: false,
           duration_seconds: 14,
         })

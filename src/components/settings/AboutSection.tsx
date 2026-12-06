@@ -4,10 +4,11 @@ import { APP_IDENTITY } from '@/config/appIdentity';
 interface AboutSectionProps {
   onOpenTerms?: () => void;
   onOpenPrivacy?: () => void;
+  onOpenSupport?: () => void;
 }
 
 /** Information about the application and links to Terms, Privacy Policy, and Support. */
-export function AboutSection({ onOpenTerms, onOpenPrivacy }: AboutSectionProps) {
+export function AboutSection({ onOpenTerms, onOpenPrivacy, onOpenSupport }: AboutSectionProps) {
   return (
     <>
       <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-white/40">About</h2>
@@ -44,6 +45,18 @@ export function AboutSection({ onOpenTerms, onOpenPrivacy }: AboutSectionProps) 
           >
             Privacy Policy
           </a>
+          {onOpenSupport && (
+            <a
+              href="/?screen=support"
+              onClick={(e) => {
+                e.preventDefault();
+                onOpenSupport();
+              }}
+              className="block py-1.5 text-sm text-white/70 transition-colors active:text-white"
+            >
+              Help &amp; Feedback
+            </a>
+          )}
           <a
             href={`mailto:${APP_IDENTITY.supportEmail}`}
             className="block py-1.5 text-sm text-white/70 transition-colors active:text-white"

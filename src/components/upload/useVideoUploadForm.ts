@@ -22,7 +22,7 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
   const [videoUrl, setVideoUrl] = useState('');
   const [thumbnailUrl, setThumbnailUrl] = useState('');
   const [duration, setDuration] = useState('');
-  const [visibility, setVisibility] = useState<VideoVisibility>('age_restricted');
+  const [visibility, setVisibility] = useState<VideoVisibility>('public');
 
   const [isBanned, setIsBanned] = useState(false);
   const [banReason, setBanReason] = useState<string | null>(null);
@@ -223,12 +223,14 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
       }
 
       abortController.signal.throwIfAborted();
-      setStatusMessage('Queuing video for processing...');
+      setStatusMessage(visibility === 'private' ? 'Saving private video...' : 'Publishing video...');
       const user = sessionService.getSnapshot().user || (await supabase.auth?.getUser?.())?.data?.user;
       if (!user) throw new Error('Please sign in before uploading.');
       abortController.signal.throwIfAborted();
 
       const client = accountSupabase || supabase;
+      const isActive = visibility !== 'private';
+      const isDirectHls = !isFileUploaded && finalVideoUrl.toLowerCase().includes('.m3u8');
       const videoRecord = {
         id: crypto.randomUUID(),
         title: title.trim(),
@@ -237,8 +239,9 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
           .map((tag) => tag.replace(/^#/, '').toLowerCase()))],
         video_url: finalVideoUrl,
         raw_video_url: finalVideoUrl,
-        status: 'uploaded' as const,
-        is_active: false,
+        ...(isDirectHls ? { hls_master_url: finalVideoUrl } : {}),
+        status: 'published' as const,
+        is_active: isActive,
         visibility,
         thumbnail_url: finalThumbnailUrl,
         duration_seconds: duration ? parseInt(duration, 10) : 0,
@@ -257,7 +260,7 @@ export function useVideoUploadForm(onUploaded: (video: Video) => void) {
       setVideoUrl('');
       setThumbnailUrl('');
       setDuration('');
-      setVisibility('age_restricted');
+      setVisibility('public');
       setSelectedFile(null);
       setPreviewThumbnail(null);
       setThumbnailBlob(null);

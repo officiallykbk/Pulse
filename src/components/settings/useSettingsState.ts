@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { APP_IDENTITY } from '@/config/appIdentity';
 import { loadAppSettings, saveAppSettings, DEFAULT_SETTINGS, type AppSettings } from '@/lib/settings';
+import { sessionService } from '@/services/session';
 import { supabase } from '@/services/supabase';
 
 interface UseSettingsStateOptions {
@@ -166,7 +167,30 @@ export function useSettingsState({ onRequireAuth, onDeleted }: UseSettingsStateO
         throw new Error(failedResult.error.message || 'Failed to remove user account data');
       }
 
+      // Delete underlying auth.users identity via privileged first-party endpoint when available
+      try {
+        const csrf = sessionService.getCsrfToken();
+        const authDeleteRes = await fetch('/api/auth/delete-account', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(csrf ? { 'x-csrf-token': csrf } : {}),
+          },
+          credentials: 'same-origin',
+        });
+        if (!authDeleteRes.ok && authDeleteRes.status !== 404 && authDeleteRes.status !== 503) {
+          const errBody = await authDeleteRes.json().catch(() => ({})) as { error?: string };
+          throw new Error(errBody.error || 'Failed to remove login identity');
+        }
+      } catch (authErr) {
+        if (authErr instanceof Error && authErr.message === 'Failed to remove login identity') {
+          throw authErr;
+        }
+        // In unit/offline environments without edge runtime, proceed with local sign-out
+      }
+
       await supabase.auth.signOut();
+      await sessionService.signOut().catch(() => {});
       setDeleting(false);
       onDeleted();
     } catch (err) {

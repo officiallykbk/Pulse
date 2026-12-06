@@ -21,6 +21,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useVideos } from '@/hooks/useVideos';
 import { useUserVideos } from '@/hooks/useUserVideos';
 import { useNavigation, backLabel, type MainView } from '@/hooks/useNavigation';
+import { usePaymentReturn } from '@/hooks/usePaymentReturn';
 import { dailyActivity } from '@/lib/dailyActivity';
 import { trackGuestSessionStartOnce } from '@/lib/funnelTelemetry';
 import { ageVerificationService } from '@/services/ageVerification';
@@ -31,7 +32,7 @@ import { authReasons, type AuthRequest } from '@/lib/authIntent';
 
 function App() {
   const { user, tier, loading, signIn, signUp, signOut } = useAuth();
-  const { videos, initialLoading, loadingMore, hasMore, loadVideos, loadVideoById, recordFeedSignal } = useVideos();
+  const { videos, initialLoading, loadingMore, hasMore, loadVideos, loadVideoById, injectVideo, recordFeedSignal } = useVideos();
   const { uploaded, liked: likedVideos, loading: userVideosLoading, refresh: refreshUserVideos } = useUserVideos(user?.id ?? null);
   const { entries, current, parent, push, back, selectTab, rememberVideo } = useNavigation();
   const view = current.view;
@@ -44,6 +45,12 @@ function App() {
   if (!loading) authReady.current = true;
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [profileRefreshKey, setProfileRefreshKey] = useState(0);
+
+  const handlePaymentReturnVerified = useCallback(() => {
+    setUpgradeOpen(false);
+    setProfileRefreshKey((k) => k + 1);
+  }, []);
+  usePaymentReturn(!loading, handlePaymentReturnVerified);
   const [adLocked, setAdLocked] = useState(false);
   const [feedReady, setFeedReady] = useState(false);
   const [resolvedVideoId, setResolvedVideoId] = useState<string | null>(null);
@@ -98,11 +105,18 @@ function App() {
   }, [tier, requireAuth]);
 
   const handleUploadSuccess = useCallback((video: Video) => {
+    if (video.is_active && video.status === 'published') {
+      injectVideo(video);
+    }
     setLatestUpload(video);
     setProfileRefreshKey((key) => key + 1);
     selectTab('profile');
-    toast.success('Upload received. Track its progress in My Videos.');
-  }, [selectTab]);
+    toast.success(
+      video.visibility === 'private'
+        ? 'Private video saved to My Videos.'
+        : 'Video published! Your reel is live now.'
+    );
+  }, [injectVideo, selectTab]);
 
   const handleSignOut = useCallback(async () => {
     await signOut();
@@ -241,6 +255,7 @@ function App() {
                 onOpenTerms={() => push({ view: 'terms' })}
                 onOpenPrivacy={() => push({ view: 'privacy' })}
                 onOpenSafety={() => push({ view: 'safety' })}
+                onOpenSupport={() => push({ view: 'support' })}
                 onDeleted={() => {
                   setProfileRefreshKey((k) => k + 1);
                   selectTab('home');

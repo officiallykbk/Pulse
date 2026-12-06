@@ -2,10 +2,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { UploadScreen } from './UploadScreen';
 import * as videoUploadModule from '@/services/videoUpload';
-import { sessionService } from '@/services/session';
 
 const insertMock = vi.fn().mockResolvedValue({ error: null });
-const selectMock = vi.fn();
 
 vi.mock('@/services/supabase', () => ({
   supabase: {
@@ -56,23 +54,23 @@ describe('UploadScreen Component (Phase 2)', () => {
     });
   });
 
-  it('renders upload interface with mode toggles and without visibility selector', () => {
+  it('renders upload interface with mode toggles and audience visibility selector', () => {
     render(<UploadScreen onUploaded={vi.fn()} />);
 
     expect(screen.getByRole('heading', { name: /Upload Video/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /File Upload/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Direct URL/i })).toBeInTheDocument();
 
-    // Visibility buttons should be removed as all files are treated with adult level availability
-    expect(screen.queryByRole('button', { name: /Public/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Private/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /18\+ Only/i })).not.toBeInTheDocument();
+    // Audience visibility options are mounted and default to Public
+    expect(screen.getByRole('button', { name: /Public/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Private/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /18\+ Only/i })).toBeInTheDocument();
 
-    // Submit button
-    expect(screen.getByRole('button', { name: /Submit for Review/i })).toBeInTheDocument();
+    // Immediate publish submit button
+    expect(screen.getByRole('button', { name: /Publish Video/i })).toBeInTheDocument();
   });
 
-  it('allows submitting a video via Direct URL mode', async () => {
+  it('allows submitting a video via Direct URL mode and publishes immediately', async () => {
     const onUploaded = vi.fn();
     render(<UploadScreen onUploaded={onUploaded} />);
 
@@ -87,7 +85,7 @@ describe('UploadScreen Component (Phase 2)', () => {
     fireEvent.change(urlInput, { target: { value: 'https://cdn.example.com/street-dance.mp4' } });
 
     // Submit
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Publish Video/i }));
 
     await waitFor(() => {
       expect(insertMock).toHaveBeenCalledWith(
@@ -95,18 +93,43 @@ describe('UploadScreen Component (Phase 2)', () => {
           title: 'Accra Street Dance #viral',
           video_url: 'https://cdn.example.com/street-dance.mp4',
           raw_video_url: 'https://cdn.example.com/street-dance.mp4',
-          status: 'uploaded',
-          is_active: false,
+          status: 'published',
+          is_active: true,
+          visibility: 'public',
           tags: ['viral'],
           uploader_id: 'uploader-123',
         })
       );
     });
 
-    expect(screen.getByText(/Upload received!/i)).toBeInTheDocument();
+    expect(screen.getByText(/Video published!/i)).toBeInTheDocument();
     expect(onUploaded).toHaveBeenCalledWith(expect.objectContaining({
-      id: expect.any(String), title: 'Accra Street Dance #viral', status: 'uploaded', is_active: false,
+      id: expect.any(String), title: 'Accra Street Dance #viral', status: 'published', is_active: true, visibility: 'public',
     }));
+  });
+
+  it('respects Private and 18+ Only visibility selections on upload', async () => {
+    const onUploaded = vi.fn();
+    render(<UploadScreen onUploaded={onUploaded} />);
+
+    fireEvent.click(screen.getByRole('button', { name: /Direct URL/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Give your video a catchy title/i), { target: { value: 'Private Draft' } });
+    fireEvent.change(screen.getByPlaceholderText(/https:\/\/cdn.example.com\/video.mp4/i), { target: { value: 'https://cdn.example.com/draft.mp4' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /Private/i }));
+    expect(screen.getByRole('button', { name: /Save Private Video/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Save Private Video/i }));
+
+    await waitFor(() => {
+      expect(insertMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Private Draft',
+          status: 'published',
+          is_active: false,
+          visibility: 'private',
+        })
+      );
+    });
   });
 
   it('does not redirect after leaving an upload whose insertion is still pending', async () => {
@@ -117,7 +140,7 @@ describe('UploadScreen Component (Phase 2)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Direct URL' }));
     fireEvent.change(screen.getByPlaceholderText('Give your video a catchy title'), { target: { value: 'Pending upload' } });
     fireEvent.change(screen.getByPlaceholderText('https://cdn.example.com/video.mp4 or .m3u8'), { target: { value: 'https://example.test/video.mp4' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit for Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Publish Video' }));
     await waitFor(() => expect(insertMock).toHaveBeenCalledOnce());
     unmount();
     await act(async () => { finish({ error: null }); });
@@ -198,7 +221,7 @@ describe('UploadScreen Component (Phase 2)', () => {
     });
 
     // Submit
-    const submitBtn = screen.getByRole('button', { name: /Submit for Review/i });
+    const submitBtn = screen.getByRole('button', { name: /Publish Video/i });
     fireEvent.click(submitBtn);
 
     // Progress bar should be displayed
@@ -215,7 +238,8 @@ describe('UploadScreen Component (Phase 2)', () => {
           title: 'Party',
           video_url: 'https://cdn.pulse.video/raw/video.mp4',
           thumbnail_url: 'https://cdn.pulse.video/posters/thumb.jpg',
-          status: 'uploaded',
+          status: 'published',
+          is_active: true,
         })
       );
     });
@@ -246,7 +270,7 @@ describe('UploadScreen Component (Phase 2)', () => {
       expect(screen.getByPlaceholderText(/Give your video a catchy title/i)).toHaveValue('Summer');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Publish Video/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Cancel Upload/i })).toBeInTheDocument();
@@ -280,7 +304,7 @@ describe('UploadScreen Component (Phase 2)', () => {
       expect(screen.getByPlaceholderText(/Give your video a catchy title/i)).toHaveValue('Dance');
     });
 
-    fireEvent.click(screen.getByRole('button', { name: /Submit for Review/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Publish Video/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/Network error: connection reset/i)).toBeInTheDocument();

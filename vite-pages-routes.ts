@@ -12,6 +12,7 @@ const STATIC_ROUTES: Record<string, string> = {
   '/api/auth/sign-out': './functions/api/auth/sign-out.ts',
   '/api/auth/session': './functions/api/auth/session.ts',
   '/api/auth/adopt': './functions/api/auth/adopt.ts',
+  '/api/auth/delete-account': './functions/api/auth/delete-account.ts',
   '/api/feed': './functions/api/feed/index.ts',
   '/api/feed/outcome': './functions/api/feed/outcome.ts',
   '/api/telemetry/event': './functions/api/telemetry/event.ts',

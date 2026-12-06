@@ -35,22 +35,24 @@ describe('videoUpload service', () => {
     mocks.getPublicUrl.mockReturnValue({ data: { publicUrl: 'https://cdn.pulse.video/test.mp4' } });
   });
 
-  it('validates file size and allowed MIME types correctly (MP4 and WebM only)', () => {
+  it('validates file size and allowed MIME types correctly (MP4, WebM, and MOV)', () => {
     const validMp4 = new File(['small mp4'], 'sample.mp4', { type: 'video/mp4' });
     expect(validateVideoFile(validMp4).valid).toBe(true);
 
     const validWebm = new File(['small webm'], 'sample.webm', { type: 'video/webm' });
     expect(validateVideoFile(validWebm).valid).toBe(true);
 
+    const validMov = new File(['mov data'], 'clip.mov', { type: 'video/quicktime' });
+    expect(validateVideoFile(validMov).valid).toBe(true);
+
+    const validMovByExt = new File(['mov data'], 'iphone_clip.MOV', { type: '' });
+    expect(validateVideoFile(validMovByExt).valid).toBe(true);
+
     const oversizedFile = new File([''], 'huge.mp4', { type: 'video/mp4' });
     Object.defineProperty(oversizedFile, 'size', { value: MAX_VIDEO_FILE_SIZE_BYTES + 1024 });
     const sizeResult = validateVideoFile(oversizedFile);
     expect(sizeResult.valid).toBe(false);
     expect(sizeResult.error).toContain('too large');
-
-    // MOV is rejected in TikTok audit MVP (MP4/WebM only)
-    const movFile = new File(['mov data'], 'clip.mov', { type: 'video/quicktime' });
-    expect(validateVideoFile(movFile).valid).toBe(false);
 
     const invalidType = new File(['pdf data'], 'doc.pdf', { type: 'application/pdf' });
     const typeResult = validateVideoFile(invalidType);

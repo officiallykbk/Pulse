@@ -190,15 +190,15 @@ describe('Phase 0 Characterization Tests: Baseline Guardrails', () => {
   });
 
   describe('3. Video Upload Validation Guardrails', () => {
-    it('validates supported video formats (MP4, WebM) and rejects unsupported formats', () => {
+    it('validates supported video formats (MP4, WebM, MOV) and rejects unsupported formats', () => {
       const validMp4 = new File(['mp4 content'], 'clip.mp4', { type: 'video/mp4' });
       expect(validateVideoFile(validMp4).valid).toBe(true);
 
       const validWebm = new File(['webm content'], 'clip.webm', { type: 'video/webm' });
       expect(validateVideoFile(validWebm).valid).toBe(true);
 
-      const invalidMov = new File(['mov content'], 'clip.mov', { type: 'video/quicktime' });
-      expect(validateVideoFile(invalidMov).valid).toBe(false);
+      const validMov = new File(['mov content'], 'clip.mov', { type: 'video/quicktime' });
+      expect(validateVideoFile(validMov).valid).toBe(true);
 
       const invalidDoc = new File(['pdf content'], 'file.pdf', { type: 'application/pdf' });
       expect(validateVideoFile(invalidDoc).valid).toBe(false);

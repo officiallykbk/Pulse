@@ -9,7 +9,7 @@ import {
   updateVideoDetails,
   deleteVideoAsCreator,
 } from '@/services/creatorVideoService';
-import type { Video } from '@/types';
+import type { Video, VideoVisibility } from '@/types';
 
 interface CreatorVideoManageModalProps {
   video: Video | null;
@@ -48,9 +48,14 @@ export function CreatorVideoManageModal({
   if (!open || !video || typeof document === 'undefined') return null;
 
   const isCurrentlyPrivate = video.visibility === 'private' || !video.is_active;
+  const currentVisibility: VideoVisibility = isCurrentlyPrivate
+    ? 'private'
+    : video.visibility === 'age_restricted'
+    ? 'age_restricted'
+    : 'public';
 
-  const handleToggleVisibility = async () => {
-    const nextVisibility = isCurrentlyPrivate ? 'age_restricted' : 'private';
+  const handleSelectVisibility = async (nextVisibility: VideoVisibility) => {
+    if (nextVisibility === currentVisibility) return;
     setLoading(true);
     try {
       await setVideoVisibility(video.id, nextVisibility);
@@ -63,7 +68,9 @@ export function CreatorVideoManageModal({
       toast.success(
         nextVisibility === 'private'
           ? 'Video hidden from public view'
-          : 'Video restored to public view'
+          : nextVisibility === 'age_restricted'
+          ? 'Video set to 18+ restricted'
+          : 'Video is now public'
       );
       void close();
     } catch (err) {
@@ -71,6 +78,11 @@ export function CreatorVideoManageModal({
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleToggleVisibility = () => {
+    const nextVisibility: VideoVisibility = isCurrentlyPrivate ? 'public' : 'private';
+    void handleSelectVisibility(nextVisibility);
   };
 
   const handleSaveDetails = async (e: React.FormEvent) => {
@@ -179,6 +191,10 @@ export function CreatorVideoManageModal({
                 <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-300">
                   Hidden / Private
                 </span>
+              ) : currentVisibility === 'age_restricted' ? (
+                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                  18+ Restricted
+                </span>
               ) : (
                 <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                   Public
@@ -194,6 +210,35 @@ export function CreatorVideoManageModal({
         {/* View Mode: Menu */}
         {mode === 'menu' && (
           <div className="space-y-2">
+            {/* Audience Visibility Selector */}
+            <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
+              <div className="mb-2 text-xs font-medium text-white/60">Audience Visibility</div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {([
+                  { value: 'public', label: 'Public' },
+                  { value: 'age_restricted', label: '18+ Only' },
+                  { value: 'private', label: 'Private' },
+                ] as const).map((opt) => {
+                  const active = currentVisibility === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => void handleSelectVisibility(opt.value)}
+                      className={`rounded-lg py-2 text-xs font-semibold transition ${
+                        active
+                          ? 'border border-accent bg-accent/20 text-white'
+                          : 'border border-white/10 bg-surface-elevated text-white/60 hover:text-white'
+                      } disabled:opacity-50`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Toggle Visibility */}
             <button
               type="button"

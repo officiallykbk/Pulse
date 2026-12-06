@@ -16,6 +16,7 @@ interface SettingsScreenProps {
   onOpenPrivacy?: () => void;
   onOpenAdmin?: () => void;
   onOpenSafety?: () => void;
+  onOpenSupport?: () => void;
 }
 
 /** Settings screen for managing playback preferences, privacy consent, data export, and admin tools. */
@@ -28,6 +29,7 @@ export function SettingsScreen({
   onOpenPrivacy,
   onOpenAdmin,
   onOpenSafety,
+  onOpenSupport,
 }: SettingsScreenProps) {
   const {
     settings,
@@ -127,6 +129,7 @@ export function SettingsScreen({
         <AboutSection
           onOpenTerms={onOpenTerms}
           onOpenPrivacy={onOpenPrivacy}
+          onOpenSupport={onOpenSupport}
         />
 
         {!signedIn && tier === 'anonymous' && (

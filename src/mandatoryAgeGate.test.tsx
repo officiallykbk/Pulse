@@ -85,7 +85,6 @@ describe('Phase 1: Mandatory Full-Screen Age Verification Gate & Persistence', (
 
   it('survives restricted browser storage environments (e.g. Safari Private SecurityError)', () => {
     // Mock localStorage throwing SecurityError
-    const originalGetItem = localStorage.getItem.bind(localStorage);
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
       throw new DOMException('The operation is insecure.', 'SecurityError');
     });

@@ -1,6 +1,7 @@
 import { AlertCircle, Check, Film, Link2, ShieldAlert, Upload } from 'lucide-react';
 import { SmartHashtagInput } from '@/components/SmartHashtagInput';
 import { UploadDropzone } from './upload/UploadDropzone';
+import { UploadVisibilitySelector } from './upload/UploadVisibilitySelector';
 import { useVideoUploadForm } from './upload/useVideoUploadForm';
 import type { Video } from '@/types';
 
@@ -23,6 +24,8 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
     setThumbnailUrl,
     duration,
     setDuration,
+    visibility,
+    setVisibility,
     isBanned,
     banReason,
     selectedFile,
@@ -93,8 +96,8 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
           <div className="mb-4 flex items-center gap-3 rounded-card bg-success/15 px-4 py-3">
             <Check className="h-5 w-5 text-success" />
             <div className="text-left">
-              <span className="block text-sm font-semibold text-success">Upload received!</span>
-              <span className="block text-xs text-white/60">Your video is queued for processing, then review. Track its progress in My Videos.</span>
+              <span className="block text-sm font-semibold text-success">Video published!</span>
+              <span className="block text-xs text-white/60">Your video is ready now. Manage visibility or details anytime in My Videos.</span>
             </div>
           </div>
         )}
@@ -176,6 +179,11 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
             disabled={submitting}
           />
 
+          <UploadVisibilitySelector
+            visibility={visibility}
+            onChange={setVisibility}
+          />
+
           {mode === 'url' && (
             <>
               <div>
@@ -212,7 +220,9 @@ export function UploadScreen({ onUploaded }: UploadScreenProps) {
               ? 'Uploads Suspended'
               : submitting
               ? (statusMessage ?? 'Uploading...')
-              : 'Submit for Review'}
+              : visibility === 'private'
+              ? 'Save Private Video'
+              : 'Publish Video'}
           </button>
         </form>
       </div>

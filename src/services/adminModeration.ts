@@ -109,7 +109,7 @@ export const REJECTION_REASON_PRESETS = [
 ] as const;
 
 export interface VideoModerationFilter {
-  status?: 'all' | 'pending_review' | 'published' | 'rejected';
+  status?: 'all' | 'unreviewed' | 'pending_review' | 'published' | 'rejected';
   category?: string;
   searchQuery?: string;
   limit?: number;
@@ -137,6 +137,7 @@ export async function getVideosForModeration(
       status,
       visibility,
       rejection_reason,
+      reviewed_at,
       category,
       tags,
       view_count,
@@ -146,7 +147,12 @@ export async function getVideosForModeration(
       created_at
     `);
 
-  if (status !== 'all') {
+  if (status === 'unreviewed') {
+    query = query.eq('status', 'published');
+    if (typeof (query as unknown as { is?: (col: string, val: null) => typeof query }).is === 'function') {
+      query = query.is('reviewed_at', null);
+    }
+  } else if (status !== 'all') {
     query = query.eq('status', status);
   }
 

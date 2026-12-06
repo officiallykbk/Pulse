@@ -63,11 +63,11 @@ export function UploadDropzone({
           <p className="text-sm font-medium text-white">
             {isDragging ? 'Drop video file here' : 'Tap to select or drag video file'}
           </p>
-          <p className="mt-1 text-xs text-white/40">MP4, WebM only (max 100MB, 10 minutes)</p>
+          <p className="mt-1 text-xs text-white/40">MP4, WebM, MOV (max 100MB, 10 minutes)</p>
           <input
             ref={fileInputRef}
             type="file"
-            accept="video/mp4,video/webm"
+            accept="video/mp4,video/webm,video/quicktime,.mov"
             onChange={onFileChange}
             className="hidden"
           />

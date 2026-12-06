@@ -1,7 +1,7 @@
 import { CheckSquare, Search, Square } from 'lucide-react';
 import { STANDARD_CATEGORIES } from '@/services/adminModeration';
 
-export type VideoStatusFilter = 'all' | 'pending_review' | 'published' | 'rejected';
+export type VideoStatusFilter = 'all' | 'unreviewed' | 'pending_review' | 'published' | 'rejected';
 
 interface AdminVideoFiltersBarProps {
   videoCount: number;
@@ -74,6 +74,7 @@ export function AdminVideoFiltersBar({
             className="rounded-xl bg-surface-raised px-3 py-2 text-xs font-medium text-white outline-none ring-1 ring-white/10"
           >
             <option value="pending_review">Pending Review</option>
+            <option value="unreviewed">Unreviewed Live</option>
             <option value="published">Published</option>
             <option value="rejected">Rejected</option>
             <option value="all">All Statuses</option>

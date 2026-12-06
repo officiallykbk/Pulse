@@ -90,7 +90,7 @@ Deno.serve(async (req: Request) => {
         params.append("mode", "payment");
         params.append("client_reference_id", user.id);
         params.append("customer_email", body.email || user.email || "");
-        params.append("success_url", `${origin}?payment=success&ref=${encodeURIComponent(reference)}`);
+        params.append("success_url", `${origin}?payment=success&provider=stripe&session_id={CHECKOUT_SESSION_ID}`);
         params.append("cancel_url", `${origin}?payment=cancelled`);
         params.append("line_items[0][price_data][currency]", (body.currency || "usd").toLowerCase());
         params.append("line_items[0][price_data][unit_amount]", String(body.amount && body.amount > 0 ? body.amount : 99));

@@ -15,8 +15,8 @@ interface Env {
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024; // 100MB
 const MAX_POSTER_SIZE = 5 * 1024 * 1024;  // 5MB
 
-const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm'];
-const ALLOWED_VIDEO_EXTS = ['mp4', 'webm'];
+const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm', 'video/quicktime'];
+const ALLOWED_VIDEO_EXTS = ['mp4', 'webm', 'mov'];
 
 const ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/webp', 'image/png'];
 const ALLOWED_IMAGE_EXTS = ['jpg', 'jpeg', 'webp', 'png'];
@@ -103,14 +103,14 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
       return errorResponse(`Video file size must be between 1 byte and 100MB`, 400);
     }
     if (!ALLOWED_VIDEO_MIMES.includes(mimeType) && !ALLOWED_VIDEO_EXTS.includes(ext)) {
-      return errorResponse('Unsupported video format. Only MP4 and WebM videos are allowed.', 400);
+      return errorResponse('Unsupported video format. Only MP4, WebM, and MOV videos are allowed.', 400);
     }
   } else {
     if (fileSize <= 0 || fileSize > MAX_POSTER_SIZE) {
       return errorResponse(`Poster image size must be between 1 byte and 5MB`, 400);
     }
     if (!ALLOWED_IMAGE_MIMES.includes(mimeType) && !ALLOWED_IMAGE_EXTS.includes(ext)) {
-      return errorResponse('Unsupported image format. Only JPEG and WebP images are allowed.', 400);
+      return errorResponse('Unsupported image format. Only JPEG, PNG, and WebP images are allowed.', 400);
     }
   }
 
