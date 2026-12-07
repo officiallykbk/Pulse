@@ -9,6 +9,7 @@ export interface CommentWithAuthor extends Comment {
   author: {
     display_name: string;
     avatar_url: string | null;
+    is_verified?: boolean;
   };
 }
 
@@ -16,6 +17,7 @@ interface ProfileSummary {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
+  is_verified?: boolean;
 }
 
 function fallbackName(userId: string): string {
@@ -30,6 +32,7 @@ function enrichComment(comment: Comment, profile?: ProfileSummary): CommentWithA
     author: {
       display_name: profile?.display_name?.trim() || fallbackName(comment.user_id),
       avatar_url: profile?.avatar_url ?? null,
+      ...(profile?.is_verified ? { is_verified: true } : {}),
     },
   };
 }
@@ -94,7 +97,7 @@ export function useComments(videoId: string, enabled = true, videoOwnerId?: stri
       const userIds = [...new Set(data.map((c) => c.user_id))];
       const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
-        .select('id, display_name, avatar_url')
+        .select('id, display_name, avatar_url, is_verified')
         .in('id', userIds);
 
       if (requestId !== requestIdRef.current) return;

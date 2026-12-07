@@ -1,8 +1,9 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, Volume2, VolumeX } from 'lucide-react';
-import { isPlaybackGesturesEnabled } from '@/config/features';
+import { isPhotoCarouselsEnabled, isPlaybackGesturesEnabled } from '@/config/features';
 import { AgeGateModal } from '@/components/AgeGateModal';
 import { CommentsSheet } from '@/components/CommentsSheet';
+import { CarouselPlayer } from '@/components/player/CarouselPlayer';
 import { TipCreatorModal } from '@/components/TipCreatorModal';
 import type { RequireAuth } from '@/lib/authIntent';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
@@ -159,6 +160,12 @@ export const VideoCard = memo(function VideoCard({
   });
 
   const creatorName = video.uploader?.display_name || 'creator';
+  const isCarousel = Boolean(
+    isPhotoCarouselsEnabled() &&
+    video.media_type === 'carousel' &&
+    Array.isArray(video.carousel_images) &&
+    video.carousel_images.length > 0
+  );
   const handleSurfaceClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
     if (holdActivatedRef.current) {
       holdActivatedRef.current = false;
@@ -178,30 +185,42 @@ export const VideoCard = memo(function VideoCard({
 
   return (
     <div className="absolute inset-0">
-      <VideoPlayer
-        videoId={video.id}
-        videoUrl={playableUrls.videoUrl}
-        posterUrl={playableUrls.posterUrl}
-        captionsUrl={video.captions_url}
-        playbackRate={playbackRate}
-        isActive={isActive && (!isRestricted || ageVerified)}
-        slotState={slotState}
-      />
+      {isCarousel && video.carousel_images ? (
+        <CarouselPlayer
+          slides={video.carousel_images}
+          audioUrl={video.video_url}
+          isActive={isActive && (!isRestricted || ageVerified)}
+          slotState={slotState}
+          onTap={handleTap}
+        />
+      ) : (
+        <VideoPlayer
+          videoId={video.id}
+          videoUrl={playableUrls.videoUrl}
+          posterUrl={playableUrls.posterUrl}
+          captionsUrl={video.captions_url}
+          playbackRate={playbackRate}
+          isActive={isActive && (!isRestricted || ageVerified)}
+          slotState={slotState}
+        />
+      )}
 
       {isRestricted && !ageVerified && (
         <AgeGateOverlay onConfirmAge={() => setAgeModalOpen(true)} />
       )}
 
-      <div
-        className="absolute inset-0 z-10"
-        onClick={handleSurfaceClick}
-        onPointerDown={handleSurfacePointerDown}
-        onPointerMove={handleSurfacePointerMove}
-        onPointerUp={cancelSpeedHold}
-        onPointerCancel={cancelSpeedHold}
-        onPointerLeave={cancelSpeedHold}
-        data-testid="video-tap-surface"
-      />
+      {!isCarousel && (
+        <div
+          className="absolute inset-0 z-10"
+          onClick={handleSurfaceClick}
+          onPointerDown={handleSurfacePointerDown}
+          onPointerMove={handleSurfacePointerMove}
+          onPointerUp={cancelSpeedHold}
+          onPointerCancel={cancelSpeedHold}
+          onPointerLeave={cancelSpeedHold}
+          data-testid="video-tap-surface"
+        />
+      )}
 
       <div className="pointer-events-none absolute inset-0 z-[15] bg-gradient-to-t from-black/70 via-transparent to-black/20" />
 
@@ -216,6 +235,7 @@ export const VideoCard = memo(function VideoCard({
 
       <VideoCaption
         creatorName={creatorName}
+        isVerified={Boolean(video.uploader?.is_verified)}
         title={video.title}
         description={video.description}
         audioTrackId={video.audio_track_id}

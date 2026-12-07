@@ -34,7 +34,7 @@ export function SoundScreen({
         const { data } = await publicSupabase
           .from('videos')
           .select(
-            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
+            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
           )
           .eq('audio_track_id', audioTrackId)
           .eq('is_active', true)
@@ -46,12 +46,12 @@ export function SoundScreen({
         if (!active) return;
         const rows = (data ?? []) as Video[];
         const uploaderIds = [...new Set(rows.map((v) => v.uploader_id).filter(Boolean))] as string[];
-        const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null; tips_enabled?: boolean }>();
+        const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null; tips_enabled?: boolean; is_verified?: boolean }>();
         if (uploaderIds.length > 0 && typeof publicSupabase?.from === 'function') {
           try {
             const { data: profiles } = await publicSupabase
               .from('profiles')
-              .select('id, display_name, avatar_url, tips_enabled')
+              .select('id, display_name, avatar_url, tips_enabled, is_verified')
               .in('id', uploaderIds);
             (profiles ?? []).forEach((p) => profileMap.set(p.id, p));
           } catch {

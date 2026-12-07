@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
   BarChart3,
+  CalendarClock,
+  Captions,
   Eye,
   EyeOff,
   Film,
@@ -17,11 +19,14 @@ import {
 import { toast } from 'sonner';
 import { useModalNavigation } from '@/hooks/useModalNavigation';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
+import { validateAndUploadCaptionsFile } from '@/services/carouselUpload';
 import {
   getCreatorVideoInsights,
   type CreatorVideoInsights,
 } from '@/services/creatorStudioService';
 import {
+  publishScheduledVideoNow,
+  setVideoCaptionsUrl,
   setVideoCommentsEnabled,
   setVideoVisibility,
   updateVideoDetails,
@@ -56,6 +61,8 @@ export function CreatorVideoManageModal({
   const [loadingInsights, setLoadingInsights] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [captionsUploading, setCaptionsUploading] = useState(false);
+  const captionsInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (video) {
@@ -68,7 +75,10 @@ export function CreatorVideoManageModal({
 
   if (!open || !video || typeof document === 'undefined') return null;
 
-  const isCurrentlyPrivate = video.visibility === 'private' || !video.is_active;
+  const isScheduledFuture = Boolean(
+    video.publish_at && new Date(video.publish_at).getTime() > Date.now()
+  );
+  const isCurrentlyPrivate = video.visibility === 'private' || (!video.is_active && !isScheduledFuture);
   const currentVisibility: VideoVisibility = isCurrentlyPrivate
     ? 'private'
     : video.visibility === 'age_restricted'
@@ -107,6 +117,54 @@ export function CreatorVideoManageModal({
   };
 
   const commentsEnabled = video.comments_enabled !== false;
+
+  const handlePublishScheduledNow = async () => {
+    setLoading(true);
+    try {
+      await publishScheduledVideoNow(video.id, currentVisibility);
+      onVideoUpdated?.({
+        ...video,
+        publish_at: null,
+        is_active: currentVisibility !== 'private',
+      });
+      toast.success('Published live!');
+      void close();
+    } catch (err) {
+      toast.error((err as Error).message || 'Could not publish scheduled post');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAttachCaptions = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCaptionsUploading(true);
+    try {
+      const uploadedUrl = await validateAndUploadCaptionsFile(file);
+      await setVideoCaptionsUrl(video.id, uploadedUrl);
+      onVideoUpdated?.({ ...video, captions_url: uploadedUrl });
+      toast.success('WebVTT captions attached');
+    } catch (err) {
+      toast.error((err as Error).message || 'Could not upload captions');
+    } finally {
+      setCaptionsUploading(false);
+      if (captionsInputRef.current) captionsInputRef.current.value = '';
+    }
+  };
+
+  const handleRemoveCaptions = async () => {
+    setCaptionsUploading(true);
+    try {
+      await setVideoCaptionsUrl(video.id, null);
+      onVideoUpdated?.({ ...video, captions_url: null });
+      toast('Captions removed');
+    } catch (err) {
+      toast.error((err as Error).message || 'Could not remove captions');
+    } finally {
+      setCaptionsUploading(false);
+    }
+  };
 
   const handleToggleComments = async () => {
     setLoading(true);
@@ -273,9 +331,31 @@ export function CreatorVideoManageModal({
           </div>
         </div>
 
-        {/* View Mode: Menu */}
+          {/* View Mode: Menu */}
         {mode === 'menu' && (
           <div className="space-y-2">
+            {isScheduledFuture && video.publish_at && (
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => void handlePublishScheduledNow()}
+                className="flex w-full items-center justify-between gap-3 rounded-xl border border-accent/30 bg-accent/10 p-3 text-left transition hover:bg-accent/15 disabled:opacity-50"
+              >
+                <div className="flex items-center gap-2.5">
+                  <CalendarClock className="h-4 w-4 shrink-0 text-accent" />
+                  <div>
+                    <div className="text-xs font-semibold text-white">
+                      Scheduled for {new Date(video.publish_at).toLocaleString()}
+                    </div>
+                    <div className="text-[11px] text-white/55">Tap to publish immediately</div>
+                  </div>
+                </div>
+                <span className="shrink-0 rounded-full bg-accent px-2.5 py-1 text-[10px] font-semibold text-white">
+                  Publish Now
+                </span>
+              </button>
+            )}
+
             {/* Audience Visibility Selector */}
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <div className="mb-2 text-xs font-medium text-white/60">Audience Visibility</div>
@@ -508,6 +588,49 @@ export function CreatorVideoManageModal({
                 placeholder="Add hashtags with # (e.g. #ghana #dance)"
               />
             </div>
+
+            {video.media_type !== 'carousel' && (
+              <div className="flex items-center justify-between rounded-xl bg-surface-elevated px-3 py-2.5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Captions className="h-4 w-4 shrink-0 text-white/60" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-medium text-white">
+                      {video.captions_url ? 'Subtitles attached (.vtt)' : 'Subtitles (.vtt)'}
+                    </p>
+                    <p className="truncate text-[10px] text-white/45">
+                      {video.captions_url ? 'Native closed captions enabled' : 'Optional WebVTT file'}
+                    </p>
+                  </div>
+                </div>
+                <input
+                  ref={captionsInputRef}
+                  type="file"
+                  accept=".vtt,text/vtt"
+                  onChange={(e) => void handleAttachCaptions(e)}
+                  className="hidden"
+                />
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {video.captions_url && (
+                    <button
+                      type="button"
+                      disabled={captionsUploading}
+                      onClick={() => void handleRemoveCaptions()}
+                      className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white/70 hover:text-white"
+                    >
+                      Remove
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={captionsUploading}
+                    onClick={() => captionsInputRef.current?.click()}
+                    className="rounded-lg bg-white/10 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/15"
+                  >
+                    {captionsUploading ? 'Uploading…' : video.captions_url ? 'Replace' : 'Attach .vtt'}
+                  </button>
+                </div>
+              </div>
+            )}
 
             <div className="mt-4 flex items-center justify-end gap-2 pt-2">
               <button

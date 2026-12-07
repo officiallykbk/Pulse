@@ -1,5 +1,5 @@
 import { memo } from 'react';
-import { Eye, Film, Heart, Loader2 } from 'lucide-react';
+import { Eye, Film, Heart, Images, Loader2 } from 'lucide-react';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import type { Video } from '@/types';
 import { formatCompactCount } from './channelUtils';
@@ -57,6 +57,14 @@ export const ChannelVideoGrid = memo(function ChannelVideoGrid({
                 <div className="flex h-full w-full items-center justify-center bg-surface-elevated">
                   <Film className="h-6 w-6 text-white/20" />
                 </div>
+              )}
+              {video.media_type === 'carousel' && (
+                <span
+                  aria-label="Photo carousel"
+                  className="pointer-events-none absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-md bg-black/55 text-white/90 backdrop-blur-sm"
+                >
+                  <Images className="h-3 w-3" />
+                </span>
               )}
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
               <div className="absolute bottom-1.5 left-1.5 right-1.5">

@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import { Flag, Heart, Loader2, MoreHorizontal, Pin, Trash2, VolumeX } from 'lucide-react';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import type { CommentWithAuthor } from '@/hooks/useComments';
 import { CommentAvatar } from './CommentAvatar';
 import { timeAgo } from './commentUtils';
@@ -86,13 +87,15 @@ export const CommentItem = memo(function CommentItem({
             <button
               type="button"
               onClick={openAuthorChannel}
-              className="truncate text-left text-sm font-semibold text-white transition-opacity hover:opacity-80"
+              className="inline-flex min-w-0 items-center gap-1 text-left text-sm font-semibold text-white transition-opacity hover:opacity-80"
             >
-              {comment.author.display_name}
+              <span className="truncate">{comment.author.display_name}</span>
+              {comment.author.is_verified && <VerifiedBadge className="h-3.5 w-3.5" />}
             </button>
           ) : (
-            <span className="truncate text-sm font-semibold text-white">
-              {comment.author.display_name}
+            <span className="inline-flex min-w-0 items-center gap-1 text-sm font-semibold text-white">
+              <span className="truncate">{comment.author.display_name}</span>
+              {comment.author.is_verified && <VerifiedBadge className="h-3.5 w-3.5" />}
             </span>
           )}
           {isOwn && (

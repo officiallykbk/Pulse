@@ -27,11 +27,12 @@ export const VideoListItem = memo(function VideoListItem({
   highlighted,
   onManage,
 }: VideoListItemProps) {
+  const coverUrl = video.thumbnail_url || video.carousel_images?.[0]?.url || null;
   return (
     <div className={`flex items-center gap-3 rounded-lg bg-surface-elevated p-2 ${highlighted ? 'ring-1 ring-accent/50' : ''}`}>
       <div className="h-14 w-24 flex-shrink-0 overflow-hidden rounded-md bg-black">
-        {video.thumbnail_url ? (
-          <img src={resolveMediaUrl(video.thumbnail_url)} alt={video.title} className="h-full w-full object-cover" />
+        {coverUrl ? (
+          <img src={resolveMediaUrl(coverUrl)} alt={video.title} className="h-full w-full object-cover" />
         ) : (
           <div className="flex h-full w-full items-center justify-center">
             <Film className="h-5 w-5 text-white/20" />

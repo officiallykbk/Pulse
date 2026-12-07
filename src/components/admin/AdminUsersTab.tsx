@@ -1,6 +1,7 @@
 import { useState } from 'react';
-import { Loader2, Search, UserCheck, UserX } from 'lucide-react';
+import { BadgeCheck, Loader2, Search, UserCheck, UserX } from 'lucide-react';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import type { Profile } from '@/types';
 
 interface AdminUsersTabProps {
@@ -11,9 +12,10 @@ interface AdminUsersTabProps {
   onSearchChange: (query: string) => void;
   onBanUser: (userId: string, reason: string) => Promise<boolean>;
   onUnbanUser: (userId: string) => void;
+  onToggleVerifyUser?: (userId: string, nextVerified: boolean) => void;
 }
 
-/** Moderation tab for searching user profiles and managing suspensions. */
+/** Moderation tab for searching user profiles and managing suspensions & verification badges. */
 export function AdminUsersTab({
   profiles,
   loading,
@@ -22,6 +24,7 @@ export function AdminUsersTab({
   onSearchChange,
   onBanUser,
   onUnbanUser,
+  onToggleVerifyUser,
 }: AdminUsersTabProps) {
   const [banningUserId, setBanningUserId] = useState<string | null>(null);
   const [banReason, setBanReason] = useState('');
@@ -68,10 +71,11 @@ export function AdminUsersTab({
                   className="h-9 w-9 text-xs"
                 />
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <p className="truncate text-xs font-semibold text-white">
                       {profile.display_name || 'Unnamed User'}
                     </p>
+                    {profile.is_verified && <VerifiedBadge className="h-3.5 w-3.5" />}
                     {profile.is_banned ? (
                       <span className="rounded bg-error/20 px-1.5 py-0.5 text-[9px] font-bold text-error">
                         BANNED
@@ -88,7 +92,22 @@ export function AdminUsersTab({
                 </div>
               </div>
 
-              <div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {!profile.is_banned && onToggleVerifyUser && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleVerifyUser(profile.id, !profile.is_verified)}
+                    disabled={processingUserId === profile.id}
+                    className={`flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                      profile.is_verified
+                        ? 'bg-sky-500/15 text-sky-300 hover:bg-sky-500/25'
+                        : 'bg-surface-elevated text-white/70 hover:text-white'
+                    }`}
+                  >
+                    <BadgeCheck className="h-3.5 w-3.5" />
+                    {profile.is_verified ? 'Verified' : 'Verify'}
+                  </button>
+                )}
                 {profile.is_banned ? (
                   <button
                     onClick={() => onUnbanUser(profile.id)}

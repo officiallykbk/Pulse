@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Film, Hash, Search, Users, X } from 'lucide-react';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import type { Video } from '@/types';
 import { useVideoSearch } from './search/useVideoSearch';
@@ -154,7 +155,10 @@ export function SearchScreen({ onBack, onPlayVideo, onOpenChannel, onOpenTag }: 
                     <GeneratedAvatar name={name} className="h-11 w-11 shrink-0 text-sm" />
                   )}
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold text-white">@{name}</p>
+                    <p className="inline-flex max-w-full items-center gap-1 text-sm font-semibold text-white">
+                      <span className="truncate">@{name}</span>
+                      {creator.is_verified && <VerifiedBadge />}
+                    </p>
                     {creator.bio && (
                       <p className="mt-0.5 truncate text-xs text-white/50">{creator.bio}</p>
                     )}

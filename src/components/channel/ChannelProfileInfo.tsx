@@ -1,5 +1,6 @@
 import { ExternalLink, Gift, Plus, UserCheck } from 'lucide-react';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { safeOpenClickThrough } from '@/services/adMediation';
 import { formatCompactCount } from './channelUtils';
@@ -10,6 +11,7 @@ interface ChannelProfileInfoProps {
   bio?: string | null;
   externalUrl?: string | null;
   tipsEnabled?: boolean;
+  isVerified?: boolean;
   followingCount: number;
   followerCount: number;
   totalLikes: number;
@@ -39,6 +41,7 @@ export function ChannelProfileInfo({
   bio,
   externalUrl,
   tipsEnabled = false,
+  isVerified = false,
   followingCount,
   followerCount,
   totalLikes,
@@ -67,7 +70,10 @@ export function ChannelProfileInfo({
         )}
       </div>
 
-      <h2 className="text-lg font-bold text-white">{displayName}</h2>
+      <h2 className="inline-flex items-center gap-1.5 text-lg font-bold text-white">
+        <span>{displayName}</span>
+        {isVerified && <VerifiedBadge className="h-4 w-4" />}
+      </h2>
       <p className="mt-0.5 text-xs font-medium text-white/45">@{displayName}</p>
 
       {/* Stats Row */}

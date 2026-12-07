@@ -1,11 +1,13 @@
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { APP_IDENTITY } from '@/config/appIdentity';
 
 export interface FollowedCreator {
   id: string;
   display_name: string | null;
   avatar_url: string | null;
+  is_verified?: boolean;
 }
 
 interface FollowedCreatorsListProps {
@@ -36,8 +38,9 @@ export function FollowedCreatorsList({
                 <GeneratedAvatar name={c.display_name || APP_IDENTITY.defaultMemberName} className="h-full w-full text-sm" />
               )}
             </div>
-            <span className="min-w-0 flex-1 truncate text-sm font-medium text-white">
-              {c.display_name || APP_IDENTITY.defaultMemberName}
+            <span className="flex min-w-0 flex-1 items-center gap-1 text-sm font-medium text-white">
+              <span className="truncate">{c.display_name || APP_IDENTITY.defaultMemberName}</span>
+              {c.is_verified && <VerifiedBadge />}
             </span>
           </button>
           <button

@@ -1,6 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { accountSupabase, supabase } from '@/services/supabase';
 import { sessionService } from '@/services/session';
+import {
+  MAX_CAROUSEL_SLIDES,
+  uploadCarouselSlide,
+} from '@/services/carouselUpload';
+import {
+  deleteUploadDraft,
+  listUploadDrafts,
+  saveUploadDraft,
+  type UploadDraft,
+} from '@/services/uploadDraftsService';
 import {
   extractVideoMetadataAndThumbnail,
   uploadThumbnailBlob,
@@ -10,9 +21,15 @@ import {
   validateVideoFile,
   type UploadProgress,
 } from '@/services/videoUpload';
-import type { Video, VideoVisibility } from '@/types';
+import type { CarouselSlide, Video, VideoVisibility } from '@/types';
 
-export type UploadMode = 'file' | 'url';
+export type UploadMode = 'file' | 'carousel' | 'url';
+
+export interface SelectedCarouselPhoto {
+  id: string;
+  file: File;
+  previewUrl: string;
+}
 
 /** Manages state, validation, metadata extraction, and submission for the video upload form. */
 export function useVideoUploadForm(
@@ -28,6 +45,15 @@ export function useVideoUploadForm(
   const [visibility, setVisibility] = useState<VideoVisibility>('public');
   const [commentsEnabled, setCommentsEnabled] = useState(true);
   const [coverTimestamp, setCoverTimestamp] = useState(1);
+  const [scheduleEnabled, setScheduleEnabled] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState('');
+
+  const [carouselPhotos, setCarouselPhotos] = useState<SelectedCarouselPhoto[]>([]);
+  const carouselInputRef = useRef<HTMLInputElement>(null);
+
+  const [drafts, setDrafts] = useState<UploadDraft[]>([]);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [draftsOpen, setDraftsOpen] = useState(false);
 
   const [isBanned, setIsBanned] = useState(false);
   const [banReason, setBanReason] = useState<string | null>(null);
@@ -43,6 +69,9 @@ export function useVideoUploadForm(
   const abortControllerRef = useRef<AbortController | null>(null);
   const scrubRequestIdRef = useRef(0);
   const customPosterUrlRef = useRef<string | null>(null);
+  const carouselPhotosRef = useRef<SelectedCarouselPhoto[]>([]);
+  carouselPhotosRef.current = carouselPhotos;
+
   useEffect(() => () => {
     const controller = abortControllerRef.current;
     abortControllerRef.current = null;
@@ -51,6 +80,19 @@ export function useVideoUploadForm(
       URL.revokeObjectURL(customPosterUrlRef.current);
       customPosterUrlRef.current = null;
     }
+    carouselPhotosRef.current.forEach((p) => {
+      if (p.previewUrl.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+    });
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void listUploadDrafts().then((items) => {
+      if (active) setDrafts(items);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const [submitting, setSubmitting] = useState(false);
@@ -206,6 +248,120 @@ export function useVideoUploadForm(
     setError('Upload cancelled.');
   };
 
+  const handleCarouselFilesChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files ?? []);
+    if (files.length === 0) return;
+    setError(null);
+
+    const remainingSlots = MAX_CAROUSEL_SLIDES - carouselPhotos.length;
+    if (remainingSlots <= 0) {
+      setError(`You can include up to ${MAX_CAROUSEL_SLIDES} photos per post.`);
+      return;
+    }
+
+    const accepted: SelectedCarouselPhoto[] = [];
+    for (const file of files.slice(0, remainingSlots)) {
+      const check = validateImageFile(file);
+      if (!check.valid) {
+        setError(check.error);
+        continue;
+      }
+      let previewUrl = '';
+      try {
+        previewUrl = URL.createObjectURL(file);
+      } catch {
+        previewUrl = '';
+      }
+      accepted.push({
+        id: crypto.randomUUID(),
+        file,
+        previewUrl,
+      });
+    }
+
+    if (accepted.length > 0) {
+      setCarouselPhotos((prev) => [...prev, ...accepted]);
+      if (!title.trim()) {
+        const autoTitle = accepted[0].file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' ');
+        setTitle(autoTitle.charAt(0).toUpperCase() + autoTitle.slice(1));
+      }
+    }
+    if (carouselInputRef.current) carouselInputRef.current.value = '';
+  };
+
+  const handleRemoveCarouselPhoto = (photoId: string) => {
+    setCarouselPhotos((prev) => {
+      const target = prev.find((p) => p.id === photoId);
+      if (target?.previewUrl.startsWith('blob:')) {
+        URL.revokeObjectURL(target.previewUrl);
+      }
+      return prev.filter((p) => p.id !== photoId);
+    });
+  };
+
+  const handleSaveDraft = useCallback(async () => {
+    if (!title.trim() && !description.trim()) return;
+    const saved = await saveUploadDraft({
+      id: activeDraftId ?? undefined,
+      title: title.trim(),
+      description,
+      visibility,
+      commentsEnabled,
+      mode,
+      videoUrl,
+      thumbnailUrl,
+      duration,
+      coverTimestamp,
+      scheduledAt: scheduleEnabled ? scheduledAt : '',
+    });
+    setActiveDraftId(saved.id);
+    setDrafts(await listUploadDrafts());
+    toast.success('Draft saved on this device');
+  }, [
+    activeDraftId,
+    title,
+    description,
+    visibility,
+    commentsEnabled,
+    mode,
+    videoUrl,
+    thumbnailUrl,
+    duration,
+    coverTimestamp,
+    scheduleEnabled,
+    scheduledAt,
+  ]);
+
+  const handleLoadDraft = useCallback((draft: UploadDraft) => {
+    setActiveDraftId(draft.id);
+    setMode(draft.mode);
+    setTitle(draft.title);
+    setDescription(draft.description);
+    setVisibility(draft.visibility);
+    setCommentsEnabled(draft.commentsEnabled);
+    setVideoUrl(draft.videoUrl);
+    setThumbnailUrl(draft.thumbnailUrl);
+    setDuration(draft.duration);
+    setCoverTimestamp(draft.coverTimestamp || 1);
+    if (draft.scheduledAt) {
+      setScheduleEnabled(true);
+      setScheduledAt(draft.scheduledAt);
+    } else {
+      setScheduleEnabled(false);
+      setScheduledAt('');
+    }
+    setDraftsOpen(false);
+    toast('Draft restored');
+  }, []);
+
+  const handleDeleteDraft = useCallback(async (draftId: string) => {
+    await deleteUploadDraft(draftId);
+    if (activeDraftId === draftId) setActiveDraftId(null);
+    const updated = await listUploadDrafts();
+    setDrafts(updated);
+    if (updated.length === 0) setDraftsOpen(false);
+  }, [activeDraftId]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isBanned) {
@@ -218,6 +374,20 @@ export function useVideoUploadForm(
     if (mode === 'file' && !selectedFile && !videoUrl.trim()) {
       setError('Please select a video file or provide a video URL');
       return;
+    }
+    if (mode === 'carousel' && carouselPhotos.length === 0) {
+      setError('Select at least one photo to share a carousel');
+      return;
+    }
+
+    let resolvedPublishAt: string | null = null;
+    if (scheduleEnabled && scheduledAt.trim()) {
+      const parsedDate = new Date(scheduledAt);
+      if (Number.isNaN(parsedDate.getTime()) || parsedDate.getTime() <= Date.now() + 60_000) {
+        setError('Choose a scheduled time at least 2 minutes in the future');
+        return;
+      }
+      resolvedPublishAt = parsedDate.toISOString();
     }
 
     if (duration) {
@@ -239,9 +409,27 @@ export function useVideoUploadForm(
     try {
       let finalVideoUrl = videoUrl.trim();
       let finalThumbnailUrl = thumbnailUrl.trim() || null;
+      let uploadedCarouselSlides: CarouselSlide[] | null = null;
       const isFileUploaded = mode === 'file' && !!selectedFile;
+      const isCarouselMode = mode === 'carousel';
 
-      if (isFileUploaded && selectedFile) {
+      if (isCarouselMode) {
+        const slides: CarouselSlide[] = [];
+        for (let i = 0; i < carouselPhotos.length; i++) {
+          abortController.signal.throwIfAborted();
+          setStatusMessage(`Compressing & uploading photo ${i + 1} of ${carouselPhotos.length}...`);
+          setUploadProgress({
+            percentage: Math.round(((i + 0.5) / carouselPhotos.length) * 100),
+            loadedBytes: i + 1,
+            totalBytes: carouselPhotos.length,
+          });
+          const slide = await uploadCarouselSlide(carouselPhotos[i].file, i, abortController.signal);
+          slides.push(slide);
+        }
+        uploadedCarouselSlides = slides;
+        finalThumbnailUrl = slides[0]?.url || null;
+        finalVideoUrl = slides[0]?.url || '';
+      } else if (isFileUploaded && selectedFile) {
         setStatusMessage('Uploading video file to storage...');
         const { url: uploadedUrl } = await uploadVideoFile(selectedFile, {
           onProgress: (progress) => setUploadProgress(progress),
@@ -262,14 +450,21 @@ export function useVideoUploadForm(
       }
 
       abortController.signal.throwIfAborted();
-      setStatusMessage(visibility === 'private' ? 'Saving private video...' : 'Publishing video...');
+      setStatusMessage(
+        resolvedPublishAt
+          ? 'Scheduling post...'
+          : visibility === 'private'
+          ? 'Saving private post...'
+          : 'Publishing...'
+      );
       const user = sessionService.getSnapshot().user || (await supabase.auth?.getUser?.())?.data?.user;
       if (!user) throw new Error('Please sign in before uploading.');
       abortController.signal.throwIfAborted();
 
       const client = accountSupabase || supabase;
-      const isActive = visibility !== 'private';
-      const isDirectHls = !isFileUploaded && finalVideoUrl.toLowerCase().includes('.m3u8');
+      const isFutureScheduled = Boolean(resolvedPublishAt && new Date(resolvedPublishAt).getTime() > Date.now());
+      const isActive = visibility !== 'private' && !isFutureScheduled;
+      const isDirectHls = !isFileUploaded && !isCarouselMode && finalVideoUrl.toLowerCase().includes('.m3u8');
       const newVideoId = crypto.randomUUID();
       const videoRecord = {
         id: newVideoId,
@@ -278,8 +473,15 @@ export function useVideoUploadForm(
         tags: [...new Set([...(title.match(/#[\p{L}\p{N}_]+/gu) ?? []), ...(description.match(/#[\p{L}\p{N}_]+/gu) ?? [])]
           .map((tag) => tag.replace(/^#/, '').toLowerCase()))],
         video_url: finalVideoUrl,
-        raw_video_url: finalVideoUrl,
+        raw_video_url: isCarouselMode ? null : finalVideoUrl,
         ...(isDirectHls ? { hls_master_url: finalVideoUrl } : {}),
+        ...(isCarouselMode
+          ? {
+              media_type: 'carousel' as const,
+              carousel_images: uploadedCarouselSlides,
+            }
+          : {}),
+        ...(resolvedPublishAt ? { publish_at: resolvedPublishAt } : {}),
         status: 'published' as const,
         is_active: isActive,
         visibility,
@@ -287,7 +489,7 @@ export function useVideoUploadForm(
         audio_track_id: initialSound?.audioTrackId || `orig:${newVideoId}`,
         audio_title: initialSound?.audioTitle || 'Original sound',
         thumbnail_url: finalThumbnailUrl,
-        duration_seconds: duration ? parseInt(duration, 10) : 0,
+        duration_seconds: isCarouselMode ? 0 : (duration ? parseInt(duration, 10) : 0),
         uploader_id: user.id,
       };
       const { error: insertError } = await client.from('videos').insert(videoRecord);
@@ -295,6 +497,12 @@ export function useVideoUploadForm(
 
       if (insertError) {
         throw new Error(insertError.message);
+      }
+
+      if (activeDraftId) {
+        await deleteUploadDraft(activeDraftId).catch(() => {});
+        setActiveDraftId(null);
+        setDrafts(await listUploadDrafts().catch(() => []));
       }
 
       setSuccess(true);
@@ -305,17 +513,24 @@ export function useVideoUploadForm(
       setDuration('');
       setVisibility('public');
       setCommentsEnabled(true);
+      setScheduleEnabled(false);
+      setScheduledAt('');
       setCoverTimestamp(1);
       if (customPosterUrlRef.current) {
         URL.revokeObjectURL(customPosterUrlRef.current);
         customPosterUrlRef.current = null;
       }
+      carouselPhotos.forEach((p) => {
+        if (p.previewUrl.startsWith('blob:')) URL.revokeObjectURL(p.previewUrl);
+      });
+      setCarouselPhotos([]);
       setSelectedFile(null);
       setPreviewThumbnail(null);
       setThumbnailBlob(null);
       setUploadProgress(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       if (posterInputRef.current) posterInputRef.current.value = '';
+      if (carouselInputRef.current) carouselInputRef.current.value = '';
       onUploaded({ ...videoRecord, view_count: 0, like_count: 0, comment_count: 0, share_count: 0, created_at: new Date().toISOString() });
     } catch (err) {
       if (abortControllerRef.current !== abortController) return;
@@ -350,6 +565,20 @@ export function useVideoUploadForm(
     setVisibility,
     commentsEnabled,
     setCommentsEnabled,
+    scheduleEnabled,
+    setScheduleEnabled,
+    scheduledAt,
+    setScheduledAt,
+    carouselPhotos,
+    carouselInputRef,
+    handleCarouselFilesChange,
+    handleRemoveCarouselPhoto,
+    drafts,
+    draftsOpen,
+    setDraftsOpen,
+    handleSaveDraft,
+    handleLoadDraft,
+    handleDeleteDraft,
     coverTimestamp,
     handleScrubCover,
     isBanned,

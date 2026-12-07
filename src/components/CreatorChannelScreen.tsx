@@ -119,6 +119,7 @@ export function CreatorChannelScreen({
           bio={profile?.bio}
           externalUrl={profile?.external_url}
           tipsEnabled={Boolean(profile?.tips_enabled)}
+          isVerified={Boolean(profile?.is_verified)}
           followingCount={followingCount}
           followerCount={followerCount}
           totalLikes={totalLikes}

@@ -17,6 +17,7 @@ import {
   getVideosForModeration,
   processCreatorPayoutRequest,
   rejectVideo,
+  setCreatorVerified,
   unbanUser,
   updateVideoCategoryAndTags,
   updateSafetyReportStatus,
@@ -478,6 +479,21 @@ export function useAdminModeration() {
     }
   };
 
+  const handleToggleVerifyUser = async (userId: string, nextVerified: boolean) => {
+    setProcessingUserId(userId);
+    try {
+      await setCreatorVerified(userId, nextVerified);
+      setProfiles((prev) =>
+        prev.map((p) => (p.id === userId ? { ...p, is_verified: nextVerified } : p))
+      );
+      toast.success(nextVerified ? 'Verified badge granted' : 'Verified badge removed');
+    } catch {
+      toast.error('Failed to update verified badge');
+    } finally {
+      setProcessingUserId(null);
+    }
+  };
+
   return {
     isAdmin,
     loadingRole,
@@ -526,6 +542,7 @@ export function useAdminModeration() {
     loadProfiles,
     handleBanUser,
     handleUnbanUser,
+    handleToggleVerifyUser,
     // Payouts
     payouts,
     loadingPayouts,

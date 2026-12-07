@@ -96,9 +96,9 @@ export function AdminVideoCard({
         </button>
 
         <div className="relative h-24 w-16 flex-shrink-0 overflow-hidden rounded-lg bg-black">
-          {video.thumbnail_url ? (
+          {video.thumbnail_url || video.carousel_images?.[0]?.url ? (
             <img
-              src={resolveMediaUrl(video.thumbnail_url)}
+              src={resolveMediaUrl(video.thumbnail_url || video.carousel_images?.[0]?.url || '')}
               alt={video.title}
               className="h-full w-full object-cover"
             />
@@ -107,11 +107,15 @@ export function AdminVideoCard({
               <Film className="h-6 w-6" />
             </div>
           )}
-          {video.duration_seconds > 0 && (
+          {video.media_type === 'carousel' ? (
+            <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 text-[9px] font-bold">
+              {video.carousel_images?.length ?? 1}p
+            </span>
+          ) : video.duration_seconds > 0 ? (
             <span className="absolute bottom-1 right-1 rounded bg-black/80 px-1 text-[9px] font-bold">
               {video.duration_seconds}s
             </span>
-          )}
+          ) : null}
         </div>
 
         <div className="min-w-0 flex-1">

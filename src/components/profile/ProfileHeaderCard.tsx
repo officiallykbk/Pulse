@@ -1,5 +1,6 @@
 import { Crown, Mail } from 'lucide-react';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 import { APP_IDENTITY } from '@/config/appIdentity';
 import type { Profile, UserTier } from '@/types';
 
@@ -47,9 +48,12 @@ export function ProfileHeaderCard({
           )}
         </div>
         <div className="min-w-0">
-          <p className="truncate text-base font-semibold text-white">
-            {profile?.display_name ?? APP_IDENTITY.defaultMemberName}
-          </p>
+          <div className="flex items-center gap-1.5">
+            <p className="truncate text-base font-semibold text-white">
+              {profile?.display_name ?? APP_IDENTITY.defaultMemberName}
+            </p>
+            {profile?.is_verified && <VerifiedBadge className="h-4 w-4" />}
+          </div>
           <p className={`text-sm ${TIER_COLORS[tier]}`}>
             {TIER_LABELS[tier]}
             {tier === 'pro' && <Crown className="ml-1 inline h-3.5 w-3.5" />}

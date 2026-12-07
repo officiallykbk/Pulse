@@ -11,7 +11,7 @@ async function enrichSingleVideoWithProfile(video: Video): Promise<Video> {
   try {
     const { data: profile } = await publicSupabase
       .from('profiles')
-      .select('id, display_name, avatar_url, tips_enabled')
+      .select('id, display_name, avatar_url, tips_enabled, is_verified')
       .eq('id', video.uploader_id)
       .maybeSingle();
     if (profile) {
@@ -88,6 +88,7 @@ export function useVideos() {
           uploader_display_name?: string | null;
           uploader_avatar_url?: string | null;
           uploader_tips_enabled?: boolean | null;
+          uploader_is_verified?: boolean | null;
         }
       >;
 
@@ -102,6 +103,7 @@ export function useVideos() {
           uploader_display_name,
           uploader_avatar_url,
           uploader_tips_enabled,
+          uploader_is_verified,
           ...rest
         } = row;
         return {
@@ -115,6 +117,9 @@ export function useVideos() {
                   avatar_url: uploader_avatar_url ?? null,
                   ...(typeof uploader_tips_enabled === 'boolean'
                     ? { tips_enabled: uploader_tips_enabled }
+                    : {}),
+                  ...(typeof uploader_is_verified === 'boolean'
+                    ? { is_verified: uploader_is_verified }
                     : {}),
                 }
               : null),
@@ -164,7 +169,7 @@ export function useVideos() {
       const { data: queriedData, error: selectError } = await supabase
         .from('videos')
         .select(
-          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, category, tags, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at',
+          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, category, tags, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at',
         )
         .eq('id', videoId)
         .eq('is_active', true)

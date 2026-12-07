@@ -151,6 +151,22 @@ export function useFeedDwellTracking({
 
     activeDwellRef.current = dwell;
 
+    if (currentVideo.media_type === 'carousel') {
+      const slideCount = Array.isArray(currentVideo.carousel_images) ? currentVideo.carousel_images.length : 1;
+      const expectedSec = Math.max(4, Math.min(12, slideCount * 2));
+      dwell.mediaDuration = expectedSec;
+      if (dwell.firstFrameMs === null) {
+        dwell.firstFrameMs = 0;
+      }
+      const tick = window.setInterval(() => {
+        dwell.playedSeconds += 1;
+        if (dwell.playedSeconds >= expectedSec) {
+          dwell.didComplete = true;
+        }
+      }, 1000);
+      return () => window.clearInterval(tick);
+    }
+
     const videoEl = scrollRef.current?.querySelector(
       `[data-index="${activeIndex}"] video`,
     ) as HTMLVideoElement | null;

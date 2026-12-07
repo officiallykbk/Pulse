@@ -3,7 +3,7 @@ import { supabase } from '@/services/supabase';
 import { anonymousState } from '@/lib/anonymousState';
 import type { Video } from '@/types';
 
-const VIDEO_SELECT = 'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, created_at';
+const VIDEO_SELECT = 'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, view_count, like_count, comment_count, share_count, share_mp4_url, captions_url, media_type, carousel_images, publish_at, created_at';
 
 export function useSavedVideos(userId: string | null, active = true) {
   const [savedVideos, setSavedVideos] = useState<Video[]>([]);

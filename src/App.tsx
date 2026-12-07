@@ -156,7 +156,10 @@ function App() {
             }
           : null),
     };
-    if (hydratedVideo.is_active && hydratedVideo.status === 'published') {
+    const isScheduledFuture = Boolean(
+      hydratedVideo.publish_at && new Date(hydratedVideo.publish_at).getTime() > Date.now()
+    );
+    if (hydratedVideo.is_active && hydratedVideo.status === 'published' && !isScheduledFuture) {
       injectVideo(hydratedVideo);
     }
     setLatestUpload(hydratedVideo);
@@ -165,7 +168,9 @@ function App() {
     selectTab('profile');
     toast.success(
       hydratedVideo.visibility === 'private'
-        ? 'Private video saved to My Videos.'
+        ? (hydratedVideo.media_type === 'carousel' ? 'Private photos saved to My Videos.' : 'Private video saved to My Videos.')
+        : isScheduledFuture
+        ? 'Scheduled! Your post will go live automatically.'
         : 'Video published! Your reel is live now.'
     );
   }, [injectVideo, selectTab, user]);

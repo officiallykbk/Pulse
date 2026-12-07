@@ -1,8 +1,10 @@
 import { Fragment, memo } from 'react';
 import { Music2 } from 'lucide-react';
+import { VerifiedBadge } from '@/components/VerifiedBadge';
 
 interface VideoCaptionProps {
   creatorName: string;
+  isVerified?: boolean;
   title: string;
   description?: string | null;
   audioTrackId?: string | null;
@@ -43,6 +45,7 @@ function renderCaptionWithHashtags(text: string, onOpenTag?: (tag: string) => vo
 /** Bottom-left creator handle, expandable caption, clickable hashtags, and tappable original sound overlay. */
 export const VideoCaption = memo(function VideoCaption({
   creatorName,
+  isVerified,
   title,
   description,
   audioTrackId,
@@ -65,9 +68,10 @@ export const VideoCaption = memo(function VideoCaption({
         type="button"
         onClick={onOpenChannel}
         aria-label={`View @${creatorName}'s channel`}
-        className="mb-1.5 inline-flex items-center text-left text-sm font-bold text-white transition-opacity hover:opacity-85 active:opacity-70 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]"
+        className="mb-1.5 inline-flex items-center gap-1 text-left text-sm font-bold text-white transition-opacity hover:opacity-85 active:opacity-70 [text-shadow:0_1px_3px_rgba(0,0,0,0.95)]"
       >
-        @{creatorName}
+        <span>@{creatorName}</span>
+        {isVerified && <VerifiedBadge />}
       </button>
       <h2 className={`video-caption-copy text-[15px] leading-snug text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] sm:text-base ${expanded ? '' : 'line-clamp-2'}`}>
         <span className="font-semibold">{renderCaptionWithHashtags(title, onOpenTag)}</span>

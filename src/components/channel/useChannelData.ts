@@ -43,7 +43,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
       try {
         const { data: profileData } = await publicSupabase
           .from('profiles')
-          .select('id, display_name, bio, external_url, tips_enabled, avatar_url, tier')
+          .select('id, display_name, bio, external_url, tips_enabled, is_verified, avatar_url, tier')
           .eq('id', creator.id)
           .maybeSingle();
 
@@ -58,7 +58,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
         } else if (active && typeof supabase.from === 'function') {
           const { data: authedProfile } = await supabase
             .from('profiles')
-            .select('id, display_name, bio, external_url, tips_enabled, avatar_url, tier')
+            .select('id, display_name, bio, external_url, tips_enabled, is_verified, avatar_url, tier')
             .eq('id', creator.id)
             .maybeSingle();
           if (active && authedProfile) {
@@ -100,7 +100,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
         const { data: fetchedVideos, error: queryError } = await supabase
           .from('videos')
           .select(
-            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
+            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
           )
           .eq('uploader_id', creator.id)
           .eq('is_active', true)
@@ -114,7 +114,8 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
           queryError &&
           (queryError.code === '42703' ||
             queryError.message?.toLowerCase().includes('status') ||
-            queryError.message?.toLowerCase().includes('visibility'))
+            queryError.message?.toLowerCase().includes('visibility') ||
+            queryError.message?.toLowerCase().includes('media_type'))
         ) {
           const fallback = await supabase
             .from('videos')
@@ -133,6 +134,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
 
         if (active && videoRows && videoRows.length > 0) {
           const resolvedTipsEnabled = (resolvedCreator as Partial<Profile>).tips_enabled;
+          const resolvedIsVerified = (resolvedCreator as Partial<Profile>).is_verified;
           setVideos(
             videoRows.map((v) => ({
               ...v,
@@ -141,6 +143,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
                 display_name: resolvedCreator.display_name ?? null,
                 avatar_url: resolvedCreator.avatar_url ?? null,
                 ...(typeof resolvedTipsEnabled === 'boolean' ? { tips_enabled: resolvedTipsEnabled } : {}),
+                ...(typeof resolvedIsVerified === 'boolean' ? { is_verified: resolvedIsVerified } : {}),
               },
             }))
           );

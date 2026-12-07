@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useComments, type CommentWithAuthor } from '@/hooks/useComments';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import { setPinnedComment } from '@/services/creatorVideoService';
+import { blockUser } from '@/services/userBlocksService';
 import { CommentSkeleton } from './comments/CommentAvatar';
 import { CommentComposer } from './comments/CommentComposer';
 import { CommentItem } from './comments/CommentItem';
@@ -197,6 +198,9 @@ export function CommentsSheet({
   const handleMuteAuthor = (comment: CommentWithAuthor) => {
     setMutedAuthorIds((current) => new Set(current).add(comment.user_id));
     setActionMenuId(null);
+    if (currentUserId && comment.user_id !== currentUserId) {
+      void blockUser(comment.user_id).catch(() => {});
+    }
     toast(`Comments from ${comment.author.display_name} hidden.`);
   };
 

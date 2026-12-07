@@ -73,6 +73,7 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
     loadProfiles,
     handleBanUser,
     handleUnbanUser,
+    handleToggleVerifyUser,
     payouts,
     loadingPayouts,
     payoutStatusFilter,
@@ -309,6 +310,7 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
             }}
             onBanUser={handleBanUser}
             onUnbanUser={(id) => void handleUnbanUser(id)}
+            onToggleVerifyUser={(id, next) => void handleToggleVerifyUser(id, next)}
           />
         )}
 
