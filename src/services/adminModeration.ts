@@ -144,6 +144,9 @@ export async function getVideosForModeration(
       like_count,
       comment_count,
       share_count,
+      media_type,
+      carousel_images,
+      publish_at,
       created_at
     `);
 
@@ -493,6 +496,20 @@ export async function unbanUser(userId: string): Promise<void> {
 
   if (error) {
     throw new Error(`Failed to unban user: ${error.message}`);
+  }
+}
+
+/**
+ * Grant or revoke the Verified Creator checkmark on a user profile.
+ */
+export async function setCreatorVerified(userId: string, isVerified: boolean): Promise<void> {
+  const { error } = await supabase
+    .from('profiles')
+    .update({ is_verified: isVerified })
+    .eq('id', userId);
+
+  if (error) {
+    throw new Error(`Failed to update verification badge: ${error.message}`);
   }
 }
 

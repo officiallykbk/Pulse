@@ -18,3 +18,9 @@ export function isWhatsAppShareEnabled(): boolean {
   const envVal = import.meta.env.VITE_WHATSAPP_SHARE;
   return envVal !== 'false' && envVal !== '0';
 }
+
+/** Wave 5: 2G/3G Photo Carousels ("Swipe Mode") in feed and upload (enabled by default; set VITE_PHOTO_CAROUSELS=false to disable). */
+export function isPhotoCarouselsEnabled(): boolean {
+  const envVal = import.meta.env.VITE_PHOTO_CAROUSELS;
+  return envVal !== 'false' && envVal !== '0';
+}

@@ -125,6 +125,7 @@ export const supabase = {
       'get_creator_payout_summary',
       'request_creator_payout',
       'process_creator_payout_request',
+      'run_automated_content_triage',
       'get_unread_notification_count',
       'mark_notifications_read',
     ];

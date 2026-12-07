@@ -1,5 +1,5 @@
 import { supabase } from '@/services/supabase';
-import type { VideoVisibility } from '@/types';
+import type { CarouselSlide, VideoVisibility } from '@/types';
 
 /**
  * Extracts storage object path from a canonical path or full Supabase URL.
@@ -124,10 +124,54 @@ export async function updateVideoDetails(
 }
 
 /**
- * Permanently deletes a creator's video and removes its stored media assets.
+ * Sets or clears a WebVTT captions URL on a creator's own video.
+ */
+export async function setVideoCaptionsUrl(
+  videoId: string,
+  captionsUrl: string | null
+): Promise<void> {
+  const { error } = await supabase
+    .from('videos')
+    .update({ captions_url: captionsUrl })
+    .eq('id', videoId);
+
+  if (error) {
+    throw new Error(`Failed to update captions: ${error.message}`);
+  }
+}
+
+/**
+ * Publishes a scheduled post immediately by clearing `publish_at` and activating non-private posts.
+ */
+export async function publishScheduledVideoNow(
+  videoId: string,
+  visibility: VideoVisibility = 'public'
+): Promise<void> {
+  const { error } = await supabase
+    .from('videos')
+    .update({
+      publish_at: null,
+      is_active: visibility !== 'private',
+    })
+    .eq('id', videoId);
+
+  if (error) {
+    throw new Error(`Failed to publish scheduled post: ${error.message}`);
+  }
+}
+
+/**
+ * Permanently deletes a creator's video/carousel and removes all stored media assets.
  */
 export async function deleteVideoAsCreator(
-  video: { id: string; video_url?: string | null; thumbnail_url?: string | null }
+  video: {
+    id: string;
+    video_url?: string | null;
+    thumbnail_url?: string | null;
+    share_mp4_url?: string | null;
+    captions_url?: string | null;
+    carousel_images?: CarouselSlide[] | null;
+  }
 ): Promise<void> {
   const { error: dbError } = await supabase
     .from('videos')
@@ -138,16 +182,22 @@ export async function deleteVideoAsCreator(
     throw new Error(`Failed to delete video: ${dbError.message}`);
   }
 
-  // Best-effort storage cleanup
+  // Best-effort storage cleanup across video, poster, watermarked share MP4, captions, and carousel slides
   try {
-    const pathsToDelete: string[] = [];
-    const videoPath = extractStoragePath(video.video_url, 'videos');
-    if (videoPath) pathsToDelete.push(videoPath);
-    const posterPath = extractStoragePath(video.thumbnail_url, 'videos');
-    if (posterPath) pathsToDelete.push(posterPath);
+    const pathsToDelete = new Set<string>();
+    for (const candidateUrl of [
+      video.video_url,
+      video.thumbnail_url,
+      video.share_mp4_url,
+      video.captions_url,
+      ...(video.carousel_images ?? []).map((img) => img.url),
+    ]) {
+      const p = extractStoragePath(candidateUrl, 'videos');
+      if (p) pathsToDelete.add(p);
+    }
 
-    if (pathsToDelete.length > 0 && supabase.storage) {
-      await supabase.storage.from('videos').remove(pathsToDelete);
+    if (pathsToDelete.size > 0 && supabase.storage) {
+      await supabase.storage.from('videos').remove([...pathsToDelete]);
     }
   } catch (err) {
     console.warn('Storage cleanup non-critical warning:', err);

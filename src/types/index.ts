@@ -12,6 +12,14 @@ export type VideoStatus =
   | 'rejected';
 
 export type VideoVisibility = 'public' | 'private' | 'age_restricted';
+export type MediaType = 'video' | 'carousel';
+
+export interface CarouselSlide {
+  url: string;
+  width?: number;
+  height?: number;
+  alt?: string;
+}
 
 export interface Video {
   id: string;
@@ -26,10 +34,14 @@ export interface Video {
     display_name?: string | null;
     avatar_url?: string | null;
     tips_enabled?: boolean;
+    is_verified?: boolean;
   } | null;
   is_active: boolean;
   status?: VideoStatus;
   visibility?: VideoVisibility;
+  media_type?: MediaType;
+  carousel_images?: CarouselSlide[] | null;
+  publish_at?: string | null;
   rejection_reason?: string | null;
   reviewed_by?: string | null;
   reviewed_at?: string | null;
@@ -89,6 +101,7 @@ export interface Profile {
   bio: string | null;
   external_url?: string | null;
   tips_enabled?: boolean;
+  is_verified?: boolean;
   avatar_url: string | null;
   created_at: string;
 }

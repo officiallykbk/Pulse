@@ -3,7 +3,7 @@ import type { Video } from '@/types';
 
 /** Returns a downloadable MP4 URL for non-private reels only (never private videos). */
 export function getDownloadableMp4Url(video: Video): string | null {
-  if (video.visibility === 'private') return null;
+  if (video.visibility === 'private' || video.media_type === 'carousel') return null;
   if (video.share_mp4_url) return resolveMediaUrl(video.share_mp4_url);
   if (video.video_url && !video.video_url.includes('.m3u8')) {
     return resolveMediaUrl(video.video_url);
