@@ -9,11 +9,13 @@ import {
   bulkDeleteVideos,
   deleteCommentAsAdmin,
   deleteVideoAsAdmin,
+  getCreatorPayoutRequestsForAdmin,
   getPendingReviewVideos,
   getProfilesForModeration,
   getRecentComments,
   getSafetyReports,
   getVideosForModeration,
+  processCreatorPayoutRequest,
   rejectVideo,
   unbanUser,
   updateVideoCategoryAndTags,
@@ -22,10 +24,11 @@ import {
   type PendingVideo,
   type SafetyReportRecord,
 } from '@/services/adminModeration';
-import type { Profile } from '@/types';
+import type { CreatorPayoutRequest, Profile } from '@/types';
+import type { PayoutStatusFilter } from './AdminPayoutsTab';
 import type { VideoStatusFilter } from './AdminVideoFiltersBar';
 
-export type AdminTab = 'reports' | 'videos' | 'comments' | 'users';
+export type AdminTab = 'reports' | 'videos' | 'comments' | 'users' | 'payouts';
 
 /** Manages admin role verification, tab state, and moderation actions for videos, comments, and users. */
 export function useAdminModeration() {
@@ -59,6 +62,12 @@ export function useAdminModeration() {
   const [loadingReports, setLoadingReports] = useState(false);
   const [processingReportId, setProcessingReportId] = useState<string | null>(null);
 
+  // Creator payout state
+  const [payouts, setPayouts] = useState<CreatorPayoutRequest[]>([]);
+  const [loadingPayouts, setLoadingPayouts] = useState(false);
+  const [payoutStatusFilter, setPayoutStatusFilter] = useState<PayoutStatusFilter>('all');
+  const [processingPayoutId, setProcessingPayoutId] = useState<string | null>(null);
+
   const loadReports = async () => {
     setLoadingReports(true);
     try {
@@ -67,6 +76,18 @@ export function useAdminModeration() {
       toast.error('Failed to load safety reports');
     } finally {
       setLoadingReports(false);
+    }
+  };
+
+  const loadPayouts = async (status = payoutStatusFilter) => {
+    if (typeof getCreatorPayoutRequestsForAdmin !== 'function') return;
+    setLoadingPayouts(true);
+    try {
+      setPayouts(await getCreatorPayoutRequestsForAdmin(status));
+    } catch {
+      toast.error('Failed to load payout requests');
+    } finally {
+      setLoadingPayouts(false);
     }
   };
 
@@ -127,6 +148,7 @@ export function useAdminModeration() {
           void Promise.all([
             loadReports(),
             loadVideos('pending_review', 'all', ''),
+            loadPayouts('all'),
           ]);
         }
       } catch {
@@ -173,6 +195,68 @@ export function useAdminModeration() {
     if (tab === 'videos') void loadVideos();
     if (tab === 'comments') void loadComments();
     if (tab === 'users') void loadProfiles();
+    if (tab === 'payouts') void loadPayouts();
+  };
+
+  const handleMarkPayoutProcessing = async (requestId: string) => {
+    setProcessingPayoutId(requestId);
+    try {
+      const updated = await processCreatorPayoutRequest(requestId, 'processing');
+      setPayouts((prev) =>
+        prev.map((p) => (p.id === requestId ? { ...p, ...updated, creator: p.creator } : p))
+      );
+      toast.success('Payout marked as processing');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update payout');
+    } finally {
+      setProcessingPayoutId(null);
+    }
+  };
+
+  const handleMarkPayoutPaid = async (requestId: string, paidReference: string): Promise<boolean> => {
+    if (!paidReference.trim()) {
+      toast.error('Enter the MoMo transaction reference');
+      return false;
+    }
+    setProcessingPayoutId(requestId);
+    try {
+      const updated = await processCreatorPayoutRequest(requestId, 'paid', {
+        paidReference: paidReference.trim(),
+      });
+      setPayouts((prev) =>
+        prev.map((p) => (p.id === requestId ? { ...p, ...updated, creator: p.creator } : p))
+      );
+      toast.success('Payout marked as paid');
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not mark payout as paid');
+      return false;
+    } finally {
+      setProcessingPayoutId(null);
+    }
+  };
+
+  const handleRejectPayout = async (requestId: string, reason: string): Promise<boolean> => {
+    if (!reason.trim()) {
+      toast.error('Enter a reason for declining the payout');
+      return false;
+    }
+    setProcessingPayoutId(requestId);
+    try {
+      const updated = await processCreatorPayoutRequest(requestId, 'rejected', {
+        adminNote: reason.trim(),
+      });
+      setPayouts((prev) =>
+        prev.map((p) => (p.id === requestId ? { ...p, ...updated, creator: p.creator } : p))
+      );
+      toast('Payout declined and balance returned to creator');
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not decline payout');
+      return false;
+    } finally {
+      setProcessingPayoutId(null);
+    }
   };
 
   const handleUpdateReportStatus = async (
@@ -442,5 +526,15 @@ export function useAdminModeration() {
     loadProfiles,
     handleBanUser,
     handleUnbanUser,
+    // Payouts
+    payouts,
+    loadingPayouts,
+    payoutStatusFilter,
+    setPayoutStatusFilter,
+    processingPayoutId,
+    loadPayouts,
+    handleMarkPayoutProcessing,
+    handleMarkPayoutPaid,
+    handleRejectPayout,
   };
 }

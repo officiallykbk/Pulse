@@ -10,15 +10,16 @@ function getSameOriginFeedUrl(): string {
   return 'http://localhost:5173/api/feed';
 }
 
-async function callServerFeedSeam(args?: Record<string, unknown>) {
+async function callServerFeedSeam(args?: Record<string, unknown>, mode: 'for_you' | 'following' = 'for_you') {
   const limit = typeof args?.p_limit === 'number' ? args.p_limit : 10;
   const sessionId = typeof args?.p_session_id === 'string' ? args.p_session_id : null;
+  const cursorCreatedAt = typeof args?.p_cursor_created_at === 'string' ? args.p_cursor_created_at : null;
   const excludeIds = Array.isArray(args?.p_exclude_video_ids)
     ? (args.p_exclude_video_ids as string[])
     : [];
 
   const baseUrl = getSameOriginFeedUrl();
-  const usePost = excludeIds.length > 0;
+  const usePost = mode === 'for_you' && excludeIds.length > 0;
 
   const response = usePost
     ? await fetchWithTimeout(baseUrl, {
@@ -29,6 +30,7 @@ async function callServerFeedSeam(args?: Record<string, unknown>) {
           Accept: 'application/json',
         },
         body: JSON.stringify({
+          mode,
           limit,
           sessionId,
           excludeIds,
@@ -37,8 +39,10 @@ async function callServerFeedSeam(args?: Record<string, unknown>) {
     : await fetchWithTimeout(
         (() => {
           const url = new URL(baseUrl);
+          if (mode === 'following') url.searchParams.set('mode', 'following');
           url.searchParams.set('limit', String(limit));
-          if (sessionId) url.searchParams.set('session_id', sessionId);
+          if (sessionId && mode === 'for_you') url.searchParams.set('session_id', sessionId);
+          if (cursorCreatedAt && mode === 'following') url.searchParams.set('cursor', cursorCreatedAt);
           return url.toString();
         })(),
         {
@@ -89,7 +93,9 @@ export const supabase = {
       'reports',
       'notifications',
       'creator_payout_profiles',
+      'creator_payout_requests',
       'creator_tips',
+      'user_blocks',
     ];
     const sharedTables = ['profiles', 'comments', 'videos'];
     const isSignedIn = Boolean(sessionService.getSnapshot().user);
@@ -101,7 +107,10 @@ export const supabase = {
   },
   rpc: (fn: string, args?: Record<string, unknown>) => {
     if (fn === 'get_feed') {
-      return callServerFeedSeam(args) as unknown as ReturnType<typeof publicSupabase.rpc>;
+      return callServerFeedSeam(args, 'for_you') as unknown as ReturnType<typeof publicSupabase.rpc>;
+    }
+    if (fn === 'get_following_feed') {
+      return callServerFeedSeam(args, 'following') as unknown as ReturnType<typeof publicSupabase.rpc>;
     }
 
     const strictAccountRpcs = [
@@ -113,10 +122,13 @@ export const supabase = {
       'save_video_watch_progress',
       'get_creator_studio_overview',
       'get_creator_video_insights',
+      'get_creator_payout_summary',
+      'request_creator_payout',
+      'process_creator_payout_request',
       'get_unread_notification_count',
       'mark_notifications_read',
     ];
-    const sharedRpcs = ['get_comment_reactions'];
+    const sharedRpcs = ['get_comment_reactions', 'search_public_creators'];
     const isSignedIn = Boolean(sessionService.getSnapshot().user);
 
     if (strictAccountRpcs.includes(fn) || (isSignedIn && sharedRpcs.includes(fn))) {

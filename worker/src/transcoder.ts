@@ -19,6 +19,20 @@ export interface TranscodeResult {
   variants: LadderVariant[];
 }
 
+export function sanitizeWatermarkHandle(handle?: string | null): string {
+  const clean = (handle || '').replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 24);
+  return clean ? `pulse.video/@${clean}` : 'pulse.video';
+}
+
+export function buildShareWatermarkFilter(isPortrait: boolean, creatorHandle?: string | null): string {
+  const w = isPortrait ? 360 : 640;
+  const h = isPortrait ? 640 : 360;
+  const label = sanitizeWatermarkHandle(creatorHandle);
+  const scale = `scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2`;
+  const drawtext = `drawtext=text='${label}':fontcolor=white@0.85:fontsize=16:box=1:boxcolor=black@0.45:boxborderw=6:x=w-tw-12:y=h-th-14`;
+  return `${scale},${drawtext}`;
+}
+
 export class Transcoder {
   constructor(
     private ffmpegPath: string = 'ffmpeg',
@@ -132,6 +146,40 @@ export class Transcoder {
     ];
 
     await this.runProcess(this.ffmpegPath, args, `Transcode ${variant.name}`);
+  }
+
+  /**
+   * Generate a lightweight 360p H.264 Baseline MP4 with corner watermark for WhatsApp sharing.
+   * Must ONLY be called for non-private videos (`visibility !== 'private'`).
+   */
+  async transcodeShareMp4(
+    inputPath: string,
+    outputPath: string,
+    isPortrait: boolean,
+    creatorHandle?: string | null
+  ): Promise<string> {
+    const filter = buildShareWatermarkFilter(isPortrait, creatorHandle);
+    const args = [
+      '-y',
+      '-i', inputPath,
+      '-vf', filter,
+      '-c:v', 'libx264',
+      '-profile:v', 'baseline',
+      '-level', '3.0',
+      '-pix_fmt', 'yuv420p',
+      '-preset', 'fast',
+      '-b:v', '450k',
+      '-maxrate', '600k',
+      '-bufsize', '900k',
+      '-c:a', 'aac',
+      '-b:a', '64k',
+      '-ar', '44100',
+      '-movflags', '+faststart',
+      outputPath,
+    ];
+
+    await this.runProcess(this.ffmpegPath, args, 'Share MP4 transcode');
+    return outputPath;
   }
 
   /**

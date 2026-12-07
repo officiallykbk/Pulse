@@ -9,6 +9,7 @@ import type { PlayerSlotState } from '@/components/VideoPlayer';
 import { useAdFrequency } from '@/hooks/useAdFrequency';
 import { useFeedKeyboardShortcuts } from '@/hooks/useFeedKeyboardShortcuts';
 import { useModalOpen } from '@/hooks/useModalNavigation';
+import type { FeedMode } from '@/hooks/useVideos';
 import type { RequireAuth } from '@/lib/authIntent';
 import { feedActions } from '@/lib/feedActions';
 import type { FeedSignalType } from '@/services/feedRanker';
@@ -33,6 +34,11 @@ interface VideoFeedProps {
   onActiveVideoChange?: (videoId: string) => void;
   onOpenChannel?: (creator: CreatorPreview) => void;
   onOpenSound?: (audioTrackId: string, audioTitle: string) => void;
+  onOpenTag?: (tag: string) => void;
+  onNotInterested?: (video: Video) => void;
+  onBlockCreator?: (video: Video) => void;
+  feedMode?: FeedMode;
+  onFeedModeChange?: (mode: FeedMode) => void;
   onAdLockChange?: (locked: boolean) => void;
   onFeedSignal?: (video: Video, signal: FeedSignalType, activeVideoIndex?: number) => void;
   initialVideoId?: string | null;
@@ -56,6 +62,11 @@ export function VideoFeed({
   onActiveVideoChange,
   onOpenChannel,
   onOpenSound,
+  onOpenTag,
+  onNotInterested,
+  onBlockCreator,
+  feedMode,
+  onFeedModeChange,
   onAdLockChange,
   onFeedSignal,
   initialVideoId,
@@ -98,6 +109,12 @@ export function VideoFeed({
   useEffect(() => {
     virtualizer.measure();
   }, [containerHeight, virtualizer]);
+
+  useEffect(() => {
+    if (feedItems.length > 0 && activeIndex >= feedItems.length) {
+      setActiveIndex(feedItems.length - 1);
+    }
+  }, [feedItems.length, activeIndex]);
 
   useEffect(() => {
     if (!initialVideoId || restoredVideoId.current === initialVideoId || !containerHeight) return;
@@ -236,12 +253,46 @@ export function VideoFeed({
   );
 
   if (feedItems.length === 0) {
+    const isFollowingEmpty = !loadingVideo && !onBack && feedMode === 'following';
     return (
-      <div className="relative flex h-full items-center justify-center bg-black">
-        <TopBar tier={tier} onUpgrade={onUpgrade} onSearch={onSearch} onBack={onBack} backLabel={backLabel} />
-        <div className="text-center">
-          <p role={loadingVideo ? 'status' : undefined} className="text-lg font-semibold text-white/80">{loadingVideo ? 'Loading video…' : onBack ? 'Video unavailable' : 'No videos yet'}</p>
-          {!loadingVideo && <p className="mt-1 text-sm text-white/50">{onBack ? 'Go back to keep browsing' : 'Check back soon for fresh content'}</p>}
+      <div className="relative flex h-full items-center justify-center bg-black px-6">
+        <TopBar
+          tier={tier}
+          onUpgrade={onUpgrade}
+          onSearch={onSearch}
+          onBack={onBack}
+          backLabel={backLabel}
+          feedMode={feedMode}
+          onFeedModeChange={onFeedModeChange}
+        />
+        <div className="max-w-xs text-center">
+          <p role={loadingVideo ? 'status' : undefined} className="text-lg font-semibold text-white/80">
+            {loadingVideo
+              ? 'Loading video…'
+              : onBack
+              ? 'Video unavailable'
+              : isFollowingEmpty
+              ? 'No reels from followed creators yet'
+              : 'No videos yet'}
+          </p>
+          {!loadingVideo && (
+            <p className="mt-1 text-sm text-white/50">
+              {onBack
+                ? 'Go back to keep browsing'
+                : isFollowingEmpty
+                ? 'Follow creators you like and their latest reels will show up here.'
+                : 'Check back soon for fresh content'}
+            </p>
+          )}
+          {isFollowingEmpty && onFeedModeChange && (
+            <button
+              type="button"
+              onClick={() => onFeedModeChange('for_you')}
+              className="mt-5 rounded-full bg-accent px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover"
+            >
+              Back to For You
+            </button>
+          )}
         </div>
       </div>
     );
@@ -255,6 +306,8 @@ export function VideoFeed({
         onSearch={onSearch}
         onBack={onBack}
         backLabel={backLabel}
+        feedMode={feedMode}
+        onFeedModeChange={onFeedModeChange}
         disabled={adLocked}
         hideUpgrade={feedItems[activeIndex]?.type === 'ad'}
       />
@@ -338,6 +391,9 @@ export function VideoFeed({
                       onRequireAuth={onRequireAuth}
                       onOpenChannel={onOpenChannel}
                       onOpenSound={onOpenSound}
+                      onOpenTag={onOpenTag}
+                      onNotInterested={onNotInterested}
+                      onBlockCreator={onBlockCreator}
                       onFeedSignal={handleFeedSignal}
                       shareUrl={shareOrigin ? new URL(`/watch/${item.video.id}`, shareOrigin).toString() : undefined}
                     />

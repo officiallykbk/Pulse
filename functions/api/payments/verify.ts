@@ -43,6 +43,10 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
     headers.set('Content-Type', 'application/json');
     headers.set('apikey', anonKey);
     headers.set('Authorization', `Bearer ${session.accessToken}`);
+    const reqOrigin = request.headers.get('Origin');
+    if (reqOrigin) {
+      headers.set('Origin', reqOrigin);
+    }
 
     safeLog('payments:verify', `Forwarding payment verification for user ${session.user.id}`);
 
@@ -74,6 +78,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
         url: body.url || null,
         sessionId: body.sessionId || null,
         ...(typeof body.status === 'string' ? { status: body.status } : {}),
+        ...(typeof body.purpose === 'string' ? { purpose: body.purpose } : {}),
         ...(typeof body.message === 'string' ? { message: body.message } : {}),
         ...(typeof body.grossAmountPesewas === 'number' ? { grossAmountPesewas: body.grossAmountPesewas } : {}),
         ...(typeof body.platformFeePesewas === 'number' ? { platformFeePesewas: body.platformFeePesewas } : {}),

@@ -10,6 +10,7 @@ export interface VideoRecord {
   title: string;
   video_url: string;
   raw_video_url?: string | null;
+  uploader_id?: string | null;
   status: string;
   attempt_count?: number;
   visibility?: 'public' | 'private' | 'age_restricted';
@@ -58,7 +59,7 @@ export class JobQueue {
     try {
       const { data: candidate } = await this.supabase
         .from('videos')
-        .select('id, title, video_url, raw_video_url, status, attempt_count, visibility')
+        .select('id, title, video_url, raw_video_url, uploader_id, status, attempt_count, visibility')
         .eq('status', 'uploaded')
         .order('created_at', { ascending: true })
         .limit(1)
@@ -77,7 +78,7 @@ export class JobQueue {
         })
         .eq('id', candidate.id)
         .eq('status', 'uploaded')
-        .select('id, title, video_url, raw_video_url, status, visibility');
+        .select('id, title, video_url, raw_video_url, uploader_id, status, visibility');
 
       if (claimError || !claimed || claimed.length === 0) {
         // Lost race to another worker
@@ -139,6 +140,35 @@ export class JobQueue {
       const resolutionNames = transcodeResult.variants.map((v) => v.name);
       const shouldActivate = job.visibility !== 'private';
 
+      // Privacy Gate: generate watermarked 360p share.mp4 ONLY for non-private videos
+      let shareMp4Url: string | null = null;
+      if (job.visibility !== 'private') {
+        try {
+          let creatorHandle: string | null = null;
+          if (job.uploader_id) {
+            const { data: prof } = await this.supabase
+              .from('profiles')
+              .select('display_name')
+              .eq('id', job.uploader_id)
+              .maybeSingle();
+            creatorHandle = prof?.display_name ?? null;
+          }
+          const shareMp4Path = path.join(jobTempDir, 'share.mp4');
+          await this.transcoder.transcodeShareMp4(
+            sourceFilePath,
+            shareMp4Path,
+            transcodeResult.dimensions.isPortrait,
+            creatorHandle
+          );
+          shareMp4Url = await this.storage.uploadShareMp4(videoId, shareMp4Path);
+        } catch (shareErr) {
+          console.warn(
+            `[${this.config.workerId}] Optional share.mp4 skipped for ${videoId}:`,
+            (shareErr as Error).message
+          );
+        }
+      }
+
       console.log(`[${this.config.workerId}] Transcoding succeeded! Final master URL: ${finalMasterUrl}`);
 
       // 4. Publish transcoded video immediately (open-season auto-publish; reviewed_at stays null for async review)
@@ -149,6 +179,7 @@ export class JobQueue {
           is_active: shouldActivate,
           video_url: finalMasterUrl,
           hls_master_url: finalMasterUrl,
+          share_mp4_url: shareMp4Url,
           thumbnail_url: finalPosterUrl,
           duration_seconds: transcodeResult.duration,
           resolutions: resolutionNames,

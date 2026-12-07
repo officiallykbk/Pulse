@@ -10,6 +10,7 @@ export type View =
   | 'channel'
   | 'watch'
   | 'sound'
+  | 'tag'
   | 'studio'
   | 'settings'
   | 'safety'
@@ -22,7 +23,8 @@ type Destination =
   | { view: 'channel'; creator: CreatorPreview }
   | { view: 'watch'; videoId: string; playlist?: Video[] }
   | { view: 'sound'; audioTrackId: string; audioTitle?: string | null }
-  | { view: Exclude<View, 'channel' | 'watch' | 'sound'> };
+  | { view: 'tag'; tag: string }
+  | { view: Exclude<View, 'channel' | 'watch' | 'sound' | 'tag'> };
 
 export type NavigationEntry = Destination & { key: string; mainView: MainView; videoId?: string };
 const HISTORY_KEY = 'pulseNavigation';
@@ -35,6 +37,7 @@ const VIEWS: View[] = [
   'channel',
   'watch',
   'sound',
+  'tag',
   'studio',
   'settings',
   'safety',
@@ -57,7 +60,8 @@ function readHistory(): NavigationEntry[] | null {
     && (item.videoId === undefined || typeof item.videoId === 'string')
     && (item.view !== 'watch' || typeof item.videoId === 'string')
     && (item.view !== 'channel' || typeof item.creator?.id === 'string')
-    && (item.view !== 'sound' || typeof item.audioTrackId === 'string'))) return null;
+    && (item.view !== 'sound' || typeof item.audioTrackId === 'string')
+    && (item.view !== 'tag' || typeof item.tag === 'string'))) return null;
   return saved as NavigationEntry[];
 }
 
@@ -69,14 +73,16 @@ function initialEntries(): NavigationEntry[] {
   const videoId = url.searchParams.get('v') || url.pathname.match(/^\/watch\/([\w-]+)\/?$/)?.[1];
   const creatorId = url.searchParams.get('channel');
   const soundId = url.searchParams.get('sound');
+  const tagParam = url.searchParams.get('tag')?.replace(/^#/, '').trim().toLowerCase();
   if (videoId) return [home, entry({ view: 'watch', videoId })];
   if (creatorId) return [home, entry({ view: 'channel', creator: { id: creatorId } })];
   if (soundId) return [home, entry({ view: 'sound', audioTrackId: soundId })];
+  if (tagParam) return [home, entry({ view: 'tag', tag: tagParam })];
   const view = url.searchParams.get('screen') || url.pathname.slice(1);
   if (view === 'profile' || view === 'upload' || view === 'inbox') return [entry({ view }, view)];
-  if (VIEWS.includes(view as View) && !['home', 'watch', 'channel', 'sound'].includes(view)) {
+  if (VIEWS.includes(view as View) && !['home', 'watch', 'channel', 'sound', 'tag'].includes(view)) {
     const parent = ['studio', 'settings', 'safety', 'support', 'editProfile', 'admin', 'terms', 'privacy'].includes(view) ? 'profile' : 'home';
-    return [entry({ view: parent }, parent), entry({ view: view as Exclude<View, 'watch' | 'channel' | 'sound'> }, parent)];
+    return [entry({ view: parent }, parent), entry({ view: view as Exclude<View, 'watch' | 'channel' | 'sound' | 'tag'> }, parent)];
   }
   return [home];
 }
@@ -85,6 +91,7 @@ function routeUrl(current: NavigationEntry): string {
   if (current.view === 'watch') return `/?v=${encodeURIComponent(current.videoId)}`;
   if (current.view === 'channel') return `/?channel=${encodeURIComponent(current.creator.id)}`;
   if (current.view === 'sound') return `/?sound=${encodeURIComponent(current.audioTrackId)}`;
+  if (current.view === 'tag') return `/?tag=${encodeURIComponent(current.tag)}`;
   if (current.view === 'home') return '/';
   return `/?screen=${current.view}`;
 }
@@ -178,6 +185,7 @@ export function backLabel(parent?: NavigationEntry): string {
   if (parent?.view === 'channel') return `Back to ${parent.creator.display_name ? `@${parent.creator.display_name}'s ` : ''}channel`;
   if (parent?.view === 'search') return 'Back to search';
   if (parent?.view === 'sound') return 'Back to sound';
+  if (parent?.view === 'tag') return `Back to #${parent.tag}`;
   if (parent?.view === 'inbox') return 'Back to inbox';
   if (parent?.view === 'profile') return 'Back to profile';
   if (parent?.view === 'watch') return 'Back to video';

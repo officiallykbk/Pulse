@@ -1,8 +1,20 @@
 /**
- * Feature flag helper for staged trust/privacy architecture rollout.
- * VITE_TRUST_AUTH_V2 is only a public rollout selector, never a secret.
+ * Feature flag helpers for staged architecture rollout.
+ * Public rollout selectors only — never secrets.
  */
 export function isTrustAuthV2Enabled(): boolean {
   const envVal = import.meta.env.VITE_TRUST_AUTH_V2;
   return envVal === 'true' || envVal === '1';
+}
+
+/** Wave 3: Scrubbable progress bar & 2x edge press-and-hold (enabled by default; set VITE_PLAYBACK_GESTURES=false to disable). */
+export function isPlaybackGesturesEnabled(): boolean {
+  const envVal = import.meta.env.VITE_PLAYBACK_GESTURES;
+  return envVal !== 'false' && envVal !== '0';
+}
+
+/** Wave 3: WhatsApp share & device save for non-private reels (enabled by default; set VITE_WHATSAPP_SHARE=false to disable). */
+export function isWhatsAppShareEnabled(): boolean {
+  const envVal = import.meta.env.VITE_WHATSAPP_SHARE;
+  return envVal !== 'false' && envVal !== '0';
 }

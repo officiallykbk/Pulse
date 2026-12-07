@@ -7,24 +7,96 @@ interface SearchMatch {
   relevance: number;
 }
 
+export interface CreatorSearchResult {
+  id: string;
+  display_name: string | null;
+  avatar_url: string | null;
+  bio: string | null;
+  tips_enabled?: boolean;
+  follower_count?: number;
+  video_count?: number;
+}
+
+export interface TrendingTag {
+  tag: string;
+  video_count: number;
+}
+
+const TRENDING_CACHE_TTL_MS = 5 * 60 * 1000;
+let trendingCache: { fetchedAt: number; tags: TrendingTag[]; videos: Video[] } | null = null;
+
 export function useVideoSearch() {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Video[]>([]);
+  const [creatorResults, setCreatorResults] = useState<CreatorSearchResult[]>([]);
+  const [trendingTags, setTrendingTags] = useState<TrendingTag[]>(() =>
+    trendingCache && Date.now() - trendingCache.fetchedAt < TRENDING_CACHE_TTL_MS ? trendingCache.tags : []
+  );
+  const [trendingVideos, setTrendingVideos] = useState<Video[]>(() =>
+    trendingCache && Date.now() - trendingCache.fetchedAt < TRENDING_CACHE_TTL_MS ? trendingCache.videos : []
+  );
   const [loading, setLoading] = useState(false);
   const [searched, setSearched] = useState(false);
   const [searchError, setSearchError] = useState(false);
 
+  useEffect(() => {
+    if (trendingCache && Date.now() - trendingCache.fetchedAt < TRENDING_CACHE_TTL_MS) return;
+    let active = true;
+
+    async function loadTrending() {
+      try {
+        const [tagsRes, videosRes] = await Promise.all([
+          typeof publicSupabase?.rpc === 'function'
+            ? publicSupabase.rpc('get_trending_tags', { result_limit: 10 })
+            : Promise.resolve({ data: null, error: null }),
+          typeof publicSupabase?.from === 'function'
+            ? publicSupabase
+                .from('videos')
+                .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, hls_master_url, tags, view_count, like_count, comment_count, share_count, created_at')
+                .eq('is_active', true)
+                .in('status', ['published', 'ready'])
+                .in('visibility', ['public', 'age_restricted'])
+                .order('trending_score', { ascending: false })
+                .limit(9)
+            : Promise.resolve({ data: null, error: null }),
+        ]);
+
+        if (!active) return;
+        const tags = Array.isArray(tagsRes?.data)
+          ? (tagsRes.data as Array<{ tag: string; video_count: number | string }>).map((t) => ({
+              tag: t.tag,
+              video_count: Number(t.video_count ?? 0),
+            }))
+          : [];
+        const videos = Array.isArray(videosRes?.data) ? (videosRes.data as Video[]) : [];
+
+        trendingCache = { fetchedAt: Date.now(), tags, videos };
+        setTrendingTags(tags);
+        setTrendingVideos(videos);
+      } catch {
+        // Non-blocking: search remains usable without trending preview
+      }
+    }
+
+    void loadTrending();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const clearSearch = useCallback(() => {
     setQuery('');
     setResults([]);
+    setCreatorResults([]);
     setSearched(false);
     setSearchError(false);
   }, []);
 
   const performSearch = useCallback(async (q: string, signal: AbortSignal) => {
     const trimmed = q.trim().replace(/[%_(),]/g, ' ').trim();
-    if (!trimmed) {
+      if (!trimmed) {
       setResults([]);
+      setCreatorResults([]);
       setSearched(false);
       setLoading(false);
       return;
@@ -34,6 +106,30 @@ export function useVideoSearch() {
     setSearchError(false);
 
     try {
+      const creatorSearchPromise = (async (): Promise<CreatorSearchResult[]> => {
+        try {
+          const { data: rpcCreators, error: creatorRpcErr } = await supabase
+            .rpc('search_public_creators', { search_query: trimmed, result_limit: 20 })
+            .abortSignal(signal);
+          if (!creatorRpcErr && Array.isArray(rpcCreators)) {
+            return (rpcCreators as CreatorSearchResult[]).map((c) => ({
+              ...c,
+              follower_count: Number(c.follower_count ?? 0),
+              video_count: Number(c.video_count ?? 0),
+            }));
+          }
+          const { data: fallbackCreators } = await publicSupabase
+            .from('profiles')
+            .select('id, display_name, avatar_url, bio, tips_enabled')
+            .ilike('display_name', `%${trimmed}%`)
+            .limit(20)
+            .abortSignal(signal);
+          return (fallbackCreators ?? []) as CreatorSearchResult[];
+        } catch {
+          return [];
+        }
+      })();
+
       let matches: SearchMatch[] = [];
       const { data: rawMatches, error: rpcError } = await supabase
         .rpc('search_public_videos', { search_query: trimmed, result_limit: 30 })
@@ -54,6 +150,10 @@ export function useVideoSearch() {
       }
 
       if (signal.aborted) return;
+      const foundCreators = await creatorSearchPromise;
+      if (signal.aborted) return;
+      setCreatorResults(foundCreators);
+
       if (!matches.length) {
         setResults([]);
         return;
@@ -129,6 +229,7 @@ export function useVideoSearch() {
         performSearch(query, controller.signal);
       } else {
         setResults([]);
+        setCreatorResults([]);
         setSearched(false);
         setSearchError(false);
         setLoading(false);
@@ -144,6 +245,9 @@ export function useVideoSearch() {
     query,
     setQuery,
     results,
+    creatorResults,
+    trendingTags,
+    trendingVideos,
     loading,
     searched,
     searchError,

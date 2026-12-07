@@ -8,9 +8,11 @@ import {
   MessageSquare,
   Shield,
   Users,
+  Wallet,
 } from 'lucide-react';
 import { AdminBulkCategoryModal } from './admin/AdminBulkCategoryModal';
 import { AdminCommentsTab } from './admin/AdminCommentsTab';
+import { AdminPayoutsTab } from './admin/AdminPayoutsTab';
 import { AdminUsersTab } from './admin/AdminUsersTab';
 import { AdminVideoCard } from './admin/AdminVideoCard';
 import { AdminVideoFiltersBar } from './admin/AdminVideoFiltersBar';
@@ -71,6 +73,15 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
     loadProfiles,
     handleBanUser,
     handleUnbanUser,
+    payouts,
+    loadingPayouts,
+    payoutStatusFilter,
+    setPayoutStatusFilter,
+    processingPayoutId,
+    loadPayouts,
+    handleMarkPayoutProcessing,
+    handleMarkPayoutPaid,
+    handleRejectPayout,
   } = useAdminModeration();
 
   if (loadingRole) {
@@ -126,14 +137,14 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
         </p>
 
         {/* Tab Navigation */}
-        <div className="mt-6 grid grid-cols-4 rounded-xl bg-surface-raised p-1">
+        <div className="mt-6 grid grid-cols-5 gap-0.5 rounded-xl bg-surface-raised p-1">
           <button
             onClick={() => handleTabChange('reports')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-[11px] font-semibold transition-all ${
+            className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
               activeTab === 'reports' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
             }`}
           >
-            <Flag className="h-3.5 w-3.5" />
+            <Flag className="h-3.5 w-3.5 shrink-0" />
             Reports
             {reports.filter((report) => report.status === 'open').length > 0 && (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-white/20 px-1 text-[9px]">
@@ -144,11 +155,11 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
 
           <button
             onClick={() => handleTabChange('videos')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-[11px] font-semibold transition-all ${
+            className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
               activeTab === 'videos' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
             }`}
           >
-            <Film className="h-3.5 w-3.5" />
+            <Film className="h-3.5 w-3.5 shrink-0" />
             Approvals
             {pendingVideos.length > 0 && (
               <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-white/20 px-1 text-[10px]">
@@ -159,22 +170,37 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
 
           <button
             onClick={() => handleTabChange('comments')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-[11px] font-semibold transition-all ${
+            className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
               activeTab === 'comments' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
             }`}
           >
-            <MessageSquare className="h-3.5 w-3.5" />
+            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
             Comments
           </button>
 
           <button
             onClick={() => handleTabChange('users')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2.5 text-[11px] font-semibold transition-all ${
+            className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
               activeTab === 'users' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
             }`}
           >
-            <Users className="h-3.5 w-3.5" />
+            <Users className="h-3.5 w-3.5 shrink-0" />
             Users
+          </button>
+
+          <button
+            onClick={() => handleTabChange('payouts')}
+            className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
+              activeTab === 'payouts' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
+            }`}
+          >
+            <Wallet className="h-3.5 w-3.5 shrink-0" />
+            Payouts
+            {payouts.filter((p) => p.status === 'pending' || p.status === 'processing').length > 0 && (
+              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-white/20 px-1 text-[9px]">
+                {payouts.filter((p) => p.status === 'pending' || p.status === 'processing').length}
+              </span>
+            )}
           </button>
         </div>
 
@@ -283,6 +309,23 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
             }}
             onBanUser={handleBanUser}
             onUnbanUser={(id) => void handleUnbanUser(id)}
+          />
+        )}
+
+        {activeTab === 'payouts' && (
+          <AdminPayoutsTab
+            payouts={payouts}
+            loading={loadingPayouts}
+            statusFilter={payoutStatusFilter}
+            processingId={processingPayoutId}
+            onStatusFilterChange={(status) => {
+              setPayoutStatusFilter(status);
+              void loadPayouts(status);
+            }}
+            onRefresh={() => void loadPayouts()}
+            onMarkProcessing={(id) => void handleMarkPayoutProcessing(id)}
+            onMarkPaid={handleMarkPayoutPaid}
+            onReject={handleRejectPayout}
           />
         )}
       </div>

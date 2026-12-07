@@ -61,8 +61,10 @@ Deno.serve(async (req: Request) => {
     const provider = body.provider || "paystack";
     const action = body.action || "verify";
     const purpose = body.purpose === "tip" ? "tip" : "pro";
+    const requiresClientCreatorId =
+      purpose === "tip" && !(action === "verify" && provider === "stripe");
 
-    if (purpose === "tip" && (!body.creatorId || !body.creatorId.trim())) {
+    if (requiresClientCreatorId && (!body.creatorId || !body.creatorId.trim())) {
       return new Response(JSON.stringify({ error: "Missing creatorId for tip" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -128,14 +130,24 @@ Deno.serve(async (req: Request) => {
         }
 
         const origin = req.headers.get("origin") || "https://pulse.video";
+        const unitAmount = body.amount && body.amount > 0 ? Math.round(body.amount) : (purpose === "tip" ? 100 : 99);
+        if (purpose === "tip" && unitAmount < 100) {
+          return new Response(JSON.stringify({ error: "Minimum card Dash is $1.00" }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        const successUrl = purpose === "tip"
+          ? `${origin}?payment=success&provider=stripe&purpose=tip&session_id={CHECKOUT_SESSION_ID}`
+          : `${origin}?payment=success&provider=stripe&session_id={CHECKOUT_SESSION_ID}`;
         const params = new URLSearchParams();
         params.append("mode", "payment");
         params.append("client_reference_id", user.id);
         params.append("customer_email", body.email || user.email || "");
-        params.append("success_url", `${origin}?payment=success&provider=stripe&session_id={CHECKOUT_SESSION_ID}`);
+        params.append("success_url", successUrl);
         params.append("cancel_url", `${origin}?payment=cancelled`);
         params.append("line_items[0][price_data][currency]", (body.currency || "usd").toLowerCase());
-        params.append("line_items[0][price_data][unit_amount]", String(body.amount && body.amount > 0 ? body.amount : 99));
+        params.append("line_items[0][price_data][unit_amount]", String(unitAmount));
         params.append(
           "line_items[0][price_data][product_data][name]",
           purpose === "tip" ? "Creator Dash Tip on Pulse" : "Pulse Pro Subscription (1 Month)"
@@ -235,6 +247,10 @@ Deno.serve(async (req: Request) => {
 
     let verifiedGrossPesewas = 0;
     let verifiedCurrency = "GHS";
+    let resolvedPurpose: "pro" | "tip" = purpose;
+    let resolvedCreatorId = body.creatorId?.trim() || "";
+    let resolvedVideoId = body.videoId || null;
+    let resolvedTipMessage = body.tipMessage?.trim()?.slice(0, 120) || null;
 
     if (provider === "moolre") {
       const moolreApiKey = Deno.env.get("MOOLRE_API_KEY");
@@ -310,6 +326,29 @@ Deno.serve(async (req: Request) => {
       }
       verifiedGrossPesewas = amountTotal;
       verifiedCurrency = "USD";
+
+      const stripeMeta = payload?.metadata ?? {};
+      if (stripeMeta.purpose === "tip" || stripeMeta.purpose === "pro") {
+        resolvedPurpose = stripeMeta.purpose;
+      }
+      if (resolvedPurpose === "tip") {
+        if (amountTotal < 100) {
+          return new Response(JSON.stringify({ error: "Minimum card Dash is $1.00" }), {
+            status: 402,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        resolvedCreatorId =
+          typeof stripeMeta.creatorId === "string" && stripeMeta.creatorId.trim()
+            ? stripeMeta.creatorId.trim()
+            : "";
+      }
+      if (typeof stripeMeta.videoId === "string" && stripeMeta.videoId.trim()) {
+        resolvedVideoId = stripeMeta.videoId.trim();
+      }
+      if (typeof stripeMeta.tipMessage === "string" && stripeMeta.tipMessage.trim()) {
+        resolvedTipMessage = stripeMeta.tipMessage.trim().slice(0, 120);
+      }
     } else {
       // Default / Paystack provider
       const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
@@ -348,9 +387,14 @@ Deno.serve(async (req: Request) => {
     }
 
     // Record verified Creator Tip ("Dash") with 10% platform fee / 90% creator net
-    if (purpose === "tip") {
-      const creatorId = body.creatorId!.trim();
-      if (creatorId === user.id) {
+    if (resolvedPurpose === "tip") {
+      if (!resolvedCreatorId) {
+        return new Response(JSON.stringify({ error: "Missing creatorId for tip" }), {
+          status: 400,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (resolvedCreatorId === user.id) {
         return new Response(JSON.stringify({ error: "You cannot tip yourself" }), {
           status: 400,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -364,7 +408,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
 
       if (existingTip) {
-        return new Response(JSON.stringify({ success: true, alreadyVerified: true }), {
+        return new Response(JSON.stringify({ success: true, alreadyVerified: true, purpose: "tip" }), {
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
@@ -374,15 +418,15 @@ Deno.serve(async (req: Request) => {
 
       const { error: tipInsertError } = await supabase.from("creator_tips").insert({
         tipper_id: user.id,
-        creator_id: creatorId,
-        video_id: body.videoId || null,
+        creator_id: resolvedCreatorId,
+        video_id: resolvedVideoId,
         currency: verifiedCurrency,
         gross_amount_pesewas: verifiedGrossPesewas,
         platform_fee_pesewas: platformFeePesewas,
         net_amount_pesewas: netAmountPesewas,
         payment_provider: provider,
         payment_reference: reference,
-        message: body.tipMessage?.trim()?.slice(0, 120) || null,
+        message: resolvedTipMessage,
       });
 
       if (tipInsertError) {
@@ -395,6 +439,7 @@ Deno.serve(async (req: Request) => {
 
       return new Response(JSON.stringify({
         success: true,
+        purpose: "tip",
         grossAmountPesewas: verifiedGrossPesewas,
         platformFeePesewas,
         netAmountPesewas,

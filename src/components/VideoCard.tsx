@@ -1,5 +1,6 @@
-import { memo, useCallback, useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, Volume2, VolumeX } from 'lucide-react';
+import { isPlaybackGesturesEnabled } from '@/config/features';
 import { AgeGateModal } from '@/components/AgeGateModal';
 import { CommentsSheet } from '@/components/CommentsSheet';
 import { TipCreatorModal } from '@/components/TipCreatorModal';
@@ -25,6 +26,9 @@ interface VideoCardProps {
   onRequireAuth: RequireAuth;
   onOpenChannel?: (creator: CreatorPreview) => void;
   onOpenSound?: (audioTrackId: string, audioTitle: string) => void;
+  onOpenTag?: (tag: string) => void;
+  onNotInterested?: (video: Video) => void;
+  onBlockCreator?: (video: Video) => void;
   onFeedSignal?: (video: Video, signal: FeedSignalType) => void;
   shareUrl?: string;
 }
@@ -39,16 +43,70 @@ export const VideoCard = memo(function VideoCard({
   onRequireAuth,
   onOpenChannel,
   onOpenSound,
+  onOpenTag,
+  onNotInterested,
+  onBlockCreator,
   onFeedSignal,
   shareUrl,
 }: VideoCardProps) {
   const [tipOpen, setTipOpen] = useState(false);
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const holdTimerRef = useRef<number | null>(null);
+  const holdStartRef = useRef<{ x: number; y: number } | null>(null);
+  const holdActivatedRef = useRef(false);
   const [currentPinnedCommentId, setCurrentPinnedCommentId] = useState<string | null>(
     video.pinned_comment_id ?? null
   );
   useEffect(() => {
     setCurrentPinnedCommentId(video.pinned_comment_id ?? null);
   }, [video.id, video.pinned_comment_id]);
+
+  // Always reset 2x speed when slot leaves active
+  useEffect(() => {
+    if (!isActive || (slotState && slotState !== 'active')) {
+      if (holdTimerRef.current) {
+        window.clearTimeout(holdTimerRef.current);
+        holdTimerRef.current = null;
+      }
+      holdStartRef.current = null;
+      holdActivatedRef.current = false;
+      setPlaybackRate(1);
+    }
+  }, [isActive, slotState]);
+
+  const cancelSpeedHold = useCallback(() => {
+    if (holdTimerRef.current) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    holdStartRef.current = null;
+    setPlaybackRate(1);
+  }, []);
+
+  useEffect(() => () => cancelSpeedHold(), [cancelSpeedHold]);
+
+  const handleSurfacePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isPlaybackGesturesEnabled() || !isActive) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const relX = (e.clientX - rect.left) / rect.width;
+    if (relX > 0.2 && relX < 0.8) return;
+
+    holdActivatedRef.current = false;
+    holdStartRef.current = { x: e.clientX, y: e.clientY };
+    holdTimerRef.current = window.setTimeout(() => {
+      holdActivatedRef.current = true;
+      setPlaybackRate(2);
+    }, 350);
+  }, [isActive]);
+
+  const handleSurfacePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!holdStartRef.current) return;
+    const dy = Math.abs(e.clientY - holdStartRef.current.y);
+    if (dy > 10) {
+      cancelSpeedHold();
+    }
+  }, [cancelSpeedHold]);
 
   const activeUserId = currentUserId !== undefined ? currentUserId : (sessionService.getSnapshot().user?.id ?? null);
   const canTipCreator = Boolean(
@@ -101,6 +159,14 @@ export const VideoCard = memo(function VideoCard({
   });
 
   const creatorName = video.uploader?.display_name || 'creator';
+  const handleSurfaceClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+    if (holdActivatedRef.current) {
+      holdActivatedRef.current = false;
+      e.stopPropagation();
+      return;
+    }
+    handleTap();
+  }, [handleTap]);
   const handleOpenChannel = useCallback(() => {
     if (!onOpenChannel) return;
     onOpenChannel({
@@ -116,6 +182,8 @@ export const VideoCard = memo(function VideoCard({
         videoId={video.id}
         videoUrl={playableUrls.videoUrl}
         posterUrl={playableUrls.posterUrl}
+        captionsUrl={video.captions_url}
+        playbackRate={playbackRate}
         isActive={isActive && (!isRestricted || ageVerified)}
         slotState={slotState}
       />
@@ -124,7 +192,16 @@ export const VideoCard = memo(function VideoCard({
         <AgeGateOverlay onConfirmAge={() => setAgeModalOpen(true)} />
       )}
 
-      <div className="absolute inset-0 z-10" onClick={handleTap} data-testid="video-tap-surface" />
+      <div
+        className="absolute inset-0 z-10"
+        onClick={handleSurfaceClick}
+        onPointerDown={handleSurfacePointerDown}
+        onPointerMove={handleSurfacePointerMove}
+        onPointerUp={cancelSpeedHold}
+        onPointerCancel={cancelSpeedHold}
+        onPointerLeave={cancelSpeedHold}
+        data-testid="video-tap-surface"
+      />
 
       <div className="pointer-events-none absolute inset-0 z-[15] bg-gradient-to-t from-black/70 via-transparent to-black/20" />
 
@@ -147,6 +224,7 @@ export const VideoCard = memo(function VideoCard({
         onToggleExpand={() => setCaptionExpanded((expanded) => !expanded)}
         onOpenChannel={handleOpenChannel}
         onOpenSound={onOpenSound}
+        onOpenTag={onOpenTag}
       />
 
       <VideoActionRail
@@ -203,6 +281,8 @@ export const VideoCard = memo(function VideoCard({
         shareUrl={shareUrl ?? new URL(`/watch/${video.id}`, window.location.origin).toString()}
         onSave={() => void handleSaveVideo()}
         onShare={handleShare}
+        onNotInterested={onNotInterested ? () => onNotInterested(video) : undefined}
+        onBlockCreator={onBlockCreator ? () => onBlockCreator(video) : undefined}
       />
 
       <CommentsSheet

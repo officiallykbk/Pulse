@@ -20,10 +20,13 @@ export function usePaymentReturn(authReady: boolean, onVerified?: () => void) {
     const sessionId = url.searchParams.get('session_id')?.trim();
     const ref = url.searchParams.get('ref')?.trim();
     const rawProvider = url.searchParams.get('provider')?.trim().toLowerCase();
+    const rawPurpose = url.searchParams.get('purpose')?.trim().toLowerCase();
+    const purpose = rawPurpose === 'tip' ? 'tip' : undefined;
 
     // Clean payment query params from address bar immediately so refreshes stay idempotent
     url.searchParams.delete('payment');
     url.searchParams.delete('provider');
+    url.searchParams.delete('purpose');
     url.searchParams.delete('session_id');
     url.searchParams.delete('ref');
     const cleanPath = `${url.pathname}${url.search}${url.hash}`;
@@ -51,10 +54,16 @@ export function usePaymentReturn(authReady: boolean, onVerified?: () => void) {
         : 'paystack';
 
     void (async () => {
-      const result = await verifyPayment(reference, provider);
+      const result = purpose
+        ? await verifyPayment(reference, provider, { purpose })
+        : await verifyPayment(reference, provider);
       if (result.ok) {
-        await sessionService.refresh?.();
-        toast.success('Pulse Pro activated! Enjoy ad-free watching.');
+        if (result.purpose === 'tip' || purpose === 'tip') {
+          toast.success('Dash sent! Thank you for supporting this creator.');
+        } else {
+          await sessionService.refresh?.();
+          toast.success('Pulse Pro activated! Enjoy ad-free watching.');
+        }
         onVerified?.();
       } else {
         toast.error(result.error || 'Could not verify card payment.');

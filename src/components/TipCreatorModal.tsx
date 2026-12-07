@@ -1,13 +1,17 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Gift, Loader2, X } from 'lucide-react';
+import { CreditCard, Gift, Loader2, Smartphone, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { useModalNavigation } from '@/hooks/useModalNavigation';
 import { generateMoolreReference, initiateMoolreCharge, type MobileNetwork } from '@/services/moolre';
 import { generateReference, openCheckout } from '@/services/paystack';
+import { createStripeSession, generateStripeReference } from '@/services/stripe';
 import { sessionService } from '@/services/session';
 
 const TIP_PRESETS_GHS = [2, 5, 10, 20] as const;
+const TIP_PRESETS_USD = [1, 2, 5, 10] as const;
+
+type TipPaymentMethod = 'momo' | 'card';
 
 interface TipCreatorModalProps {
   open: boolean;
@@ -28,7 +32,9 @@ export function TipCreatorModal({
   const dialogRef = useRef<HTMLDivElement>(null);
   const close = useModalNavigation(open, onClose, dialogRef);
 
+  const [method, setMethod] = useState<TipPaymentMethod>('momo');
   const [amountGhs, setAmountGhs] = useState<number>(5);
+  const [amountUsd, setAmountUsd] = useState<number>(2);
   const [network, setNetwork] = useState<MobileNetwork>('MTN');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [message, setMessage] = useState('');
@@ -38,6 +44,7 @@ export function TipCreatorModal({
 
   useEffect(() => {
     if (!open) {
+      setMethod('momo');
       setPendingRef(null);
       setError(null);
       setProcessing(false);
@@ -145,6 +152,29 @@ export function TipCreatorModal({
     }
   };
 
+  const handleSendCard = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setProcessing(true);
+    setError(null);
+    const email = sessionService.getSnapshot().user?.email || 'supporter@pulse.video';
+    try {
+      const session = await createStripeSession({
+        email,
+        amount: amountUsd * 100,
+        currency: 'USD',
+        reference: generateStripeReference(),
+        purpose: 'tip',
+        creatorId,
+        videoId: videoId || null,
+        tipMessage: message.trim() || null,
+      });
+      window.location.assign(session.url);
+    } catch (err) {
+      setProcessing(false);
+      setError(err instanceof Error ? err.message : 'Card checkout unavailable');
+    }
+  };
+
   const handleConfirmPin = async () => {
     if (!pendingRef) return;
     setProcessing(true);
@@ -187,22 +217,71 @@ export function TipCreatorModal({
           </button>
         </div>
 
-        <div className="mb-4 grid grid-cols-4 gap-2">
-          {TIP_PRESETS_GHS.map((preset) => (
+        {!pendingRef && (
+          <div className="mb-4 grid grid-cols-2 rounded-xl bg-surface-elevated p-1">
             <button
-              key={preset}
               type="button"
-              disabled={processing || Boolean(pendingRef)}
-              onClick={() => setAmountGhs(preset)}
-              className={`rounded-xl py-2.5 text-xs font-bold transition ${
-                amountGhs === preset
-                  ? 'border border-amber-400 bg-amber-500/20 text-amber-200'
-                  : 'border border-white/10 bg-surface-elevated text-white/70 hover:text-white'
+              disabled={processing}
+              onClick={() => {
+                setMethod('momo');
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+                method === 'momo' ? 'bg-surface-raised text-white shadow-sm' : 'text-white/55 hover:text-white'
               }`}
             >
-              GHS {preset}
+              <Smartphone className="h-3.5 w-3.5" />
+              MoMo
             </button>
-          ))}
+            <button
+              type="button"
+              disabled={processing}
+              onClick={() => {
+                setMethod('card');
+                setError(null);
+              }}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+                method === 'card' ? 'bg-surface-raised text-white shadow-sm' : 'text-white/55 hover:text-white'
+              }`}
+            >
+              <CreditCard className="h-3.5 w-3.5" />
+              Card
+            </button>
+          </div>
+        )}
+
+        <div className="mb-4 grid grid-cols-4 gap-2">
+          {method === 'momo'
+            ? TIP_PRESETS_GHS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={processing || Boolean(pendingRef)}
+                  onClick={() => setAmountGhs(preset)}
+                  className={`rounded-xl py-2.5 text-xs font-bold transition ${
+                    amountGhs === preset
+                      ? 'border border-amber-400 bg-amber-500/20 text-amber-200'
+                      : 'border border-white/10 bg-surface-elevated text-white/70 hover:text-white'
+                  }`}
+                >
+                  GHS {preset}
+                </button>
+              ))
+            : TIP_PRESETS_USD.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  disabled={processing}
+                  onClick={() => setAmountUsd(preset)}
+                  className={`rounded-xl py-2.5 text-xs font-bold transition ${
+                    amountUsd === preset
+                      ? 'border border-amber-400 bg-amber-500/20 text-amber-200'
+                      : 'border border-white/10 bg-surface-elevated text-white/70 hover:text-white'
+                  }`}
+                >
+                  ${preset}
+                </button>
+              ))}
         </div>
 
         {pendingRef ? (
@@ -220,6 +299,32 @@ export function TipCreatorModal({
               Confirm Dash Sent
             </button>
           </div>
+        ) : method === 'card' ? (
+          <form onSubmit={(e) => void handleSendCard(e)} className="space-y-3">
+            <input
+              type="text"
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              maxLength={100}
+              placeholder="Add a short note (optional)"
+              className="w-full rounded-xl bg-surface-elevated px-3.5 py-2.5 text-sm text-white placeholder-white/30 outline-none ring-1 ring-white/10 focus:ring-accent"
+            />
+
+            <p className="text-[11px] text-white/45">
+              Visa, Mastercard, and Apple Pay via Stripe Checkout.
+            </p>
+
+            {error && <p className="text-xs text-error">{error}</p>}
+
+            <button
+              type="submit"
+              disabled={processing}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-amber-500 py-3 text-sm font-bold text-black transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {processing && <Loader2 className="h-4 w-4 animate-spin" />}
+              Dash ${amountUsd}.00 via Card
+            </button>
+          </form>
         ) : (
           <form onSubmit={(e) => void handleSendMomo(e)} className="space-y-3">
             <div className="grid grid-cols-3 gap-1.5">

@@ -18,6 +18,11 @@ export interface VerifyPaymentResult {
   error: string | null;
   alreadyVerified?: boolean;
   expiresAt?: string;
+  purpose?: 'pro' | 'tip';
+}
+
+export interface VerifyPaymentOptions {
+  purpose?: 'pro' | 'tip';
 }
 
 export function generatePaymentReference(provider: PaymentProvider = 'moolre'): string {
@@ -32,7 +37,8 @@ export function generatePaymentReference(provider: PaymentProvider = 'moolre'): 
  */
 export async function verifyPayment(
   reference: string,
-  provider: PaymentProvider = 'paystack'
+  provider: PaymentProvider = 'paystack',
+  options?: VerifyPaymentOptions
 ): Promise<VerifyPaymentResult> {
   try {
     let user = sessionService.getSnapshot().user;
@@ -55,7 +61,11 @@ export async function verifyPayment(
         ...(csrf ? { 'x-csrf-token': csrf } : {}),
       },
       credentials: 'same-origin',
-      body: JSON.stringify({ reference, provider }),
+      body: JSON.stringify({
+        reference,
+        provider,
+        ...(options?.purpose ? { purpose: options.purpose } : {}),
+      }),
     });
 
     if (!response.ok) {
@@ -77,6 +87,7 @@ export async function verifyPayment(
       error: null,
       alreadyVerified: body.alreadyVerified,
       expiresAt: body.expiresAt,
+      purpose: body.purpose === 'tip' ? 'tip' : options?.purpose,
     };
   } catch {
     return { ok: false, error: 'Could not reach the payment verification service' };

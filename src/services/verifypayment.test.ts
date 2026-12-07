@@ -415,4 +415,179 @@ describe('verifypayment edge function (server-side payment verification)', () =>
     expect(body.error).toMatch(/not accepting Dashes/i);
     expect(fetchSpy).not.toHaveBeenCalled();
   });
+
+  it('initiates Stripe tip checkout with purpose=tip in success_url and enforces $1 minimum', async () => {
+    envVars.STRIPE_SECRET_KEY = 'sk_test_stripe_123';
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'profiles') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({
+                data: { id: 'creator-99', tips_enabled: true },
+                error: null,
+              }),
+            }),
+          }),
+        };
+      }
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      };
+    });
+
+    let capturedBody = '';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url, init) => {
+        capturedBody = String(init?.body || '');
+        return new Response(
+          JSON.stringify({ id: 'cs_tip_500', url: 'https://checkout.stripe.com/c/pay/cs_tip_500' }),
+          { status: 200 }
+        );
+      })
+    );
+
+    const res = await handler(
+      postRequest({
+        action: 'initiate',
+        provider: 'stripe',
+        purpose: 'tip',
+        creatorId: 'creator-99',
+        videoId: 'vid-7',
+        tipMessage: 'Great vibe!',
+        reference: 'pulse_st_tip_1',
+        amount: 500,
+        currency: 'USD',
+        email: 'fan@pulse.video',
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.sessionId).toBe('cs_tip_500');
+    expect(decodeURIComponent(capturedBody)).toContain(
+      'success_url=https://pulse.video?payment=success&provider=stripe&purpose=tip&session_id={CHECKOUT_SESSION_ID}'
+    );
+    expect(decodeURIComponent(capturedBody)).toContain('metadata[creatorId]=creator-99');
+  });
+
+  it('verifies a Stripe tip on checkout return using Stripe session metadata', async () => {
+    envVars.STRIPE_SECRET_KEY = 'sk_test_stripe_123';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            id: 'cs_tip_500',
+            payment_status: 'paid',
+            currency: 'usd',
+            amount_total: 500,
+            client_reference_id: 'user-1',
+            metadata: {
+              userId: 'user-1',
+              purpose: 'tip',
+              creatorId: 'creator-99',
+              videoId: 'vid-7',
+              tipMessage: 'Great vibe!',
+            },
+          }),
+          { status: 200 }
+        )
+      )
+    );
+
+    const insertedTips: Record<string, unknown>[] = [];
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'creator_tips') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: null, error: null }),
+            }),
+          }),
+          insert: async (payload: Record<string, unknown>) => {
+            insertedTips.push(payload);
+            return { error: null };
+          },
+        };
+      }
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+      };
+    });
+
+    // Note: creatorId omitted on redirect return — resolved securely from Stripe metadata
+    const res = await handler(
+      postRequest({
+        reference: 'cs_tip_500',
+        provider: 'stripe',
+        purpose: 'tip',
+      })
+    );
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.success).toBe(true);
+    expect(body.purpose).toBe('tip');
+    expect(body.grossAmountPesewas).toBe(500);
+    expect(body.platformFeePesewas).toBe(50);
+    expect(body.netAmountPesewas).toBe(450);
+    expect(insertedTips).toHaveLength(1);
+    expect(insertedTips[0]).toMatchObject({
+      tipper_id: 'user-1',
+      creator_id: 'creator-99',
+      video_id: 'vid-7',
+      currency: 'USD',
+      payment_provider: 'stripe',
+      payment_reference: 'cs_tip_500',
+      message: 'Great vibe!',
+    });
+  });
+
+  it('prevents replaying a Stripe Pro checkout session as a creator tip', async () => {
+    envVars.STRIPE_SECRET_KEY = 'sk_test_stripe_123';
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            id: 'cs_pro_99',
+            payment_status: 'paid',
+            currency: 'usd',
+            amount_total: 99,
+            client_reference_id: 'user-1',
+            metadata: {
+              userId: 'user-1',
+              purpose: 'pro',
+            },
+          }),
+          { status: 200 }
+        )
+      )
+    );
+
+    const tipInsertSpy = vi.fn();
+    mockFrom.mockImplementation((table: string) => {
+      if (table === 'creator_tips') {
+        return {
+          select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }),
+          insert: tipInsertSpy,
+        };
+      }
+      return {
+        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: 'sub-existing' }, error: null }) }) }),
+        insert: async () => ({ error: null }),
+      };
+    });
+
+    const res = await handler(
+      postRequest({
+        reference: 'cs_pro_99',
+        provider: 'stripe',
+        purpose: 'tip',
+        creatorId: 'creator-99',
+      })
+    );
+    expect(res.status).toBe(200);
+    expect(tipInsertSpy).not.toHaveBeenCalled();
+  });
 });

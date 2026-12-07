@@ -1,6 +1,7 @@
 import { ArrowLeft, Flag, LogIn, Shield } from 'lucide-react';
 import type { UserTier } from '@/types';
 import { AboutSection } from './settings/AboutSection';
+import { BlockedAccountsSection } from './settings/BlockedAccountsSection';
 import { DataPrivacySection } from './settings/DataPrivacySection';
 import { DeleteAccountModal } from './settings/DeleteAccountModal';
 import { PlaybackSettingsSection } from './settings/PlaybackSettingsSection';
@@ -80,6 +81,8 @@ export function SettingsScreen({
           onRequestDelete={() => setConfirmDelete(true)}
           onRequireAuth={onRequireAuth}
         />
+
+        <BlockedAccountsSection signedIn={signedIn} />
 
         {onOpenSafety && (
           <>

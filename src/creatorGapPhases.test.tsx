@@ -17,10 +17,21 @@ const mockSaveCreatorPayoutProfile = vi.fn();
 const mockGetReceivedCreatorTips = vi.fn();
 
 vi.mock('@/services/creatorStudioService', () => ({
+  MIN_PAYOUT_PESEWAS: 2000,
   getCreatorStudioOverview: (...args: unknown[]) => mockGetCreatorStudioOverview(...args),
   getCreatorPayoutProfile: (...args: unknown[]) => mockGetCreatorPayoutProfile(...args),
   saveCreatorPayoutProfile: (...args: unknown[]) => mockSaveCreatorPayoutProfile(...args),
   getReceivedCreatorTips: (...args: unknown[]) => mockGetReceivedCreatorTips(...args),
+  getCreatorPayoutSummary: async () => ({
+    lifetime_net_pesewas: 2700,
+    pending_payout_pesewas: 0,
+    paid_payout_pesewas: 0,
+    available_balance_pesewas: 2700,
+    has_active_request: false,
+    min_payout_pesewas: 2000,
+  }),
+  getCreatorPayoutRequests: async () => [],
+  requestCreatorPayout: vi.fn(),
 }));
 
 const mockGetNotifications = vi.fn();
@@ -197,7 +208,7 @@ describe('Creator Gap Plan (Phases 1–5)', () => {
       expect(screen.getByText('Accra Street Food')).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: /Dash Earnings/i }));
-      expect(await screen.findByText(/GHS 27\.00/)).toBeInTheDocument();
+      expect((await screen.findAllByText(/GHS 27\.00/)).length).toBeGreaterThanOrEqual(1);
       expect(screen.getByText(/Love this!/)).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole('button', { name: /Save.*Payout/i }));

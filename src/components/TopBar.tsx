@@ -1,5 +1,6 @@
 import { ArrowLeft, Search, Crown } from 'lucide-react';
 import type { UserTier } from '@/types';
+import type { FeedMode } from '@/hooks/useVideos';
 import { APP_IDENTITY } from '@/config/appIdentity';
 
 interface TopBarProps {
@@ -10,9 +11,21 @@ interface TopBarProps {
   hideUpgrade?: boolean;
   onBack?: () => void;
   backLabel?: string;
+  feedMode?: FeedMode;
+  onFeedModeChange?: (mode: FeedMode) => void;
 }
 
-export function TopBar({ tier, onUpgrade, onSearch, disabled, hideUpgrade, onBack, backLabel = 'Go back' }: TopBarProps) {
+export function TopBar({
+  tier,
+  onUpgrade,
+  onSearch,
+  disabled,
+  hideUpgrade,
+  onBack,
+  backLabel = 'Go back',
+  feedMode,
+  onFeedModeChange,
+}: TopBarProps) {
   return (
     <div
       className={`top-bar absolute left-0 right-0 top-0 z-40 flex items-center justify-between bg-gradient-to-b from-black/65 via-black/25 to-transparent px-3.5 pb-3 transition-opacity duration-300 ${
@@ -52,6 +65,45 @@ export function TopBar({ tier, onUpgrade, onSearch, disabled, hideUpgrade, onBac
           </span>
         )}
       </div>}
+
+      {!onBack && feedMode && onFeedModeChange && (
+        <div
+          role="tablist"
+          aria-label="Feed mode"
+          className="flex items-center gap-4"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={feedMode === 'for_you'}
+            disabled={disabled}
+            onClick={() => onFeedModeChange('for_you')}
+            className={`relative py-1 text-[13px] font-semibold transition-opacity [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] ${
+              feedMode === 'for_you' ? 'text-white' : 'text-white/60 hover:text-white/85'
+            }`}
+          >
+            For You
+            {feedMode === 'for_you' && (
+              <span className="absolute inset-x-1 -bottom-0.5 h-0.5 rounded-full bg-white" />
+            )}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={feedMode === 'following'}
+            disabled={disabled}
+            onClick={() => onFeedModeChange('following')}
+            className={`relative py-1 text-[13px] font-semibold transition-opacity [text-shadow:0_1px_3px_rgba(0,0,0,0.9)] ${
+              feedMode === 'following' ? 'text-white' : 'text-white/60 hover:text-white/85'
+            }`}
+          >
+            Following
+            {feedMode === 'following' && (
+              <span className="absolute inset-x-1 -bottom-0.5 h-0.5 rounded-full bg-white" />
+            )}
+          </button>
+        </div>
+      )}
 
       <div className="flex items-center gap-2">
         {tier !== 'pro' && !hideUpgrade && !onBack && (

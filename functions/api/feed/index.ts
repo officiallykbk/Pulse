@@ -35,9 +35,11 @@ interface Env {
 }
 
 interface FeedRequestPayload {
+  mode: 'for_you' | 'following';
   limit?: number;
   sessionId?: string | null;
   excludeIds?: string[];
+  cursor?: string | null;
 }
 
 interface RawFeedRow {
@@ -57,6 +59,8 @@ interface RawFeedRow {
   comments_enabled?: boolean;
   pinned_comment_id?: string | null;
   hls_master_url?: string | null;
+  share_mp4_url?: string | null;
+  captions_url?: string | null;
   category?: string | null;
   tags?: string[];
   audio_track_id?: string | null;
@@ -100,6 +104,18 @@ function sanitizeExcludeIds(raw: unknown): string[] {
   return valid;
 }
 
+function sanitizeMode(raw: unknown): 'for_you' | 'following' {
+  return raw === 'following' ? 'following' : 'for_you';
+}
+
+function sanitizeCursor(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 64) return null;
+  const parsed = Date.parse(trimmed);
+  return Number.isNaN(parsed) ? null : new Date(parsed).toISOString();
+}
+
 async function parseFeedParams(request: Request): Promise<FeedRequestPayload> {
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
@@ -108,12 +124,14 @@ async function parseFeedParams(request: Request): Promise<FeedRequestPayload> {
     try {
       const body = (await request.json()) as Record<string, unknown>;
       return {
+        mode: sanitizeMode(body.mode ?? url.searchParams.get('mode')),
         limit: sanitizeLimit(body.limit ?? body.p_limit),
         sessionId: sanitizeSessionId(body.sessionId ?? body.p_session_id),
         excludeIds: sanitizeExcludeIds(body.excludeIds ?? body.p_exclude_video_ids),
+        cursor: sanitizeCursor(body.cursor ?? body.p_cursor_created_at),
       };
     } catch {
-      return { limit: 10, sessionId: null, excludeIds: [] };
+      return { mode: 'for_you', limit: 10, sessionId: null, excludeIds: [], cursor: null };
     }
   }
 
@@ -121,10 +139,83 @@ async function parseFeedParams(request: Request): Promise<FeedRequestPayload> {
   const excludeList = excludeParam ? excludeParam.split(',').filter(Boolean) : [];
 
   return {
+    mode: sanitizeMode(url.searchParams.get('mode')),
     limit: sanitizeLimit(url.searchParams.get('limit')),
     sessionId: sanitizeSessionId(url.searchParams.get('session_id')),
     excludeIds: sanitizeExcludeIds(excludeList),
+    cursor: sanitizeCursor(url.searchParams.get('cursor')),
   };
+}
+
+async function hydrateWave3MediaFields(
+  rows: RawFeedRow[],
+  supabaseUrl: string,
+  serviceKey: string
+): Promise<Map<string, { share_mp4_url: string | null; captions_url: string | null }>> {
+  const map = new Map<string, { share_mp4_url: string | null; captions_url: string | null }>();
+  const ids = rows.map((r) => r.id).filter((id) => UUID_REGEX.test(id));
+  if (ids.length === 0) return map;
+
+  try {
+    const endpoint = `${new URL('/rest/v1/videos', supabaseUrl).toString()}?select=id,share_mp4_url,captions_url&id=in.(${ids.join(',')})`;
+    const res = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        apikey: serviceKey,
+        Authorization: `Bearer ${serviceKey}`,
+      },
+    });
+    if (!res.ok) return map;
+    const list = (await res.json().catch(() => [])) as Array<{
+      id?: string;
+      share_mp4_url?: string | null;
+      captions_url?: string | null;
+    }>;
+    for (const item of list) {
+      if (typeof item.id === 'string') {
+        map.set(item.id, {
+          share_mp4_url: item.share_mp4_url ?? null,
+          captions_url: item.captions_url ?? null,
+        });
+      }
+    }
+  } catch {
+    // Fail-open if Wave 3 migration is not applied yet
+  }
+  return map;
+}
+
+function formatFeedRows(
+  rows: RawFeedRow[],
+  mediaExtras: Map<string, { share_mp4_url: string | null; captions_url: string | null }>
+) {
+  return rows.map((row) => {
+    const {
+      uploader_display_name,
+      uploader_avatar_url,
+      uploader_tips_enabled,
+      ...rest
+    } = row;
+    const extra = mediaExtras.get(row.id);
+    const shareMp4Url =
+      row.visibility === 'private' ? null : (row.share_mp4_url ?? extra?.share_mp4_url ?? null);
+    const captionsUrl = row.captions_url ?? extra?.captions_url ?? null;
+
+    return {
+      ...rest,
+      ...(shareMp4Url ? { share_mp4_url: shareMp4Url } : {}),
+      ...(captionsUrl ? { captions_url: captionsUrl } : {}),
+      uploader: row.uploader_id
+        ? {
+            id: row.uploader_id,
+            display_name: uploader_display_name ?? null,
+            avatar_url: uploader_avatar_url ?? null,
+            ...(typeof uploader_tips_enabled === 'boolean' ? { tips_enabled: uploader_tips_enabled } : {}),
+          }
+        : null,
+    };
+  });
 }
 
 async function handleFeedRequest({
@@ -168,23 +259,83 @@ async function handleFeedRequest({
   const effectiveSessionId = allowPersonalise ? params.sessionId : null;
 
   try {
+    if (params.mode === 'following') {
+      if (!session.user) {
+        return jsonResponse({ videos: [], personalised: false, requiresAuth: true }, 200, {}, session.newCookies);
+      }
+      const followingEndpoint = new URL('/rest/v1/rpc/get_following_feed', supabaseUrl).toString();
+      const upstream = await fetch(followingEndpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify({
+          p_limit: params.limit ?? 10,
+          p_user_id: session.user.id,
+          p_cursor_created_at: params.cursor ?? null,
+        }),
+      });
+
+      if (!upstream.ok) {
+        const errBody = await upstream.text().catch(() => '');
+        safeError('feed', 'Upstream get_following_feed RPC failed', {
+          status: upstream.status,
+          detail: errBody.slice(0, 240),
+        });
+        return errorResponse('Unable to load following feed', upstream.status >= 500 ? 502 : upstream.status, {}, session.newCookies);
+      }
+
+      const rawRows = (await upstream.json()) as RawFeedRow[];
+      const rows = Array.isArray(rawRows) ? rawRows : [];
+      const mediaExtras = await hydrateWave3MediaFields(rows, supabaseUrl, serviceKey);
+      const videos = formatFeedRows(rows, mediaExtras);
+
+      return jsonResponse({ videos, personalised: true, mode: 'following' }, 200, {}, session.newCookies);
+    }
+
     const rpcEndpoint = new URL('/rest/v1/rpc/get_feed', supabaseUrl).toString();
-    const upstream = await fetch(rpcEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-        apikey: serviceKey,
-        Authorization: `Bearer ${serviceKey}`,
-      },
-      body: JSON.stringify({
-        p_limit: params.limit ?? 10,
-        p_session_id: effectiveSessionId,
-        p_user_id: session.user?.id ?? null,
-        p_allow_personalise: allowPersonalise,
-        p_exclude_video_ids: params.excludeIds ?? [],
+    const blockedPromise = session.user
+      ? fetch(
+          `${new URL('/rest/v1/user_blocks', supabaseUrl).toString()}?select=blocked_id&blocker_id=eq.${encodeURIComponent(session.user.id)}`,
+          {
+            method: 'GET',
+            headers: {
+              Accept: 'application/json',
+              apikey: serviceKey,
+              Authorization: `Bearer ${serviceKey}`,
+            },
+          }
+        )
+          .then(async (res) => {
+            if (!res.ok) return new Set<string>();
+            const list = (await res.json().catch(() => [])) as Array<{ blocked_id?: string }>;
+            return new Set(list.map((row) => row.blocked_id).filter((id): id is string => typeof id === 'string'));
+          })
+          .catch(() => new Set<string>())
+      : Promise.resolve(new Set<string>());
+
+    const [upstream, blockedIds] = await Promise.all([
+      fetch(rpcEndpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          apikey: serviceKey,
+          Authorization: `Bearer ${serviceKey}`,
+        },
+        body: JSON.stringify({
+          p_limit: params.limit ?? 10,
+          p_session_id: effectiveSessionId,
+          p_user_id: session.user?.id ?? null,
+          p_allow_personalise: allowPersonalise,
+          p_exclude_video_ids: params.excludeIds ?? [],
+        }),
       }),
-    });
+      blockedPromise,
+    ]);
 
     if (!upstream.ok) {
       const errBody = await upstream.text().catch(() => '');
@@ -196,7 +347,9 @@ async function handleFeedRequest({
     }
 
     const rawRows = (await upstream.json()) as RawFeedRow[];
-    const rows = Array.isArray(rawRows) ? rawRows : [];
+    const rows = (Array.isArray(rawRows) ? rawRows : []).filter(
+      (row) => !row.uploader_id || !blockedIds.has(row.uploader_id)
+    );
 
     const extraHeaders: Record<string, string> = {};
     if (rows.some((r) => r.weights_version === 0)) {
@@ -204,25 +357,8 @@ async function handleFeedRequest({
       extraHeaders['X-Feed-Weights-Fallback'] = '1';
     }
 
-    const videos = rows.map((row) => {
-      const {
-        uploader_display_name,
-        uploader_avatar_url,
-        uploader_tips_enabled,
-        ...rest
-      } = row;
-      return {
-        ...rest,
-        uploader: row.uploader_id
-          ? {
-              id: row.uploader_id,
-              display_name: uploader_display_name ?? null,
-              avatar_url: uploader_avatar_url ?? null,
-              ...(typeof uploader_tips_enabled === 'boolean' ? { tips_enabled: uploader_tips_enabled } : {}),
-            }
-          : null,
-      };
-    });
+    const mediaExtras = await hydrateWave3MediaFields(rows, supabaseUrl, serviceKey);
+    const videos = formatFeedRows(rows, mediaExtras);
 
     return jsonResponse({ videos, personalised: allowPersonalise }, 200, extraHeaders, session.newCookies);
   } catch (err) {

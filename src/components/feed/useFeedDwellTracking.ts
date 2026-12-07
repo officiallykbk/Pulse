@@ -188,6 +188,12 @@ export function useFeedDwellTracking({
         dwell.mediaDuration = dur;
       }
 
+      // Do not count seek/scrub jumps toward playback completion or skip signals
+      if (videoEl.seeking || videoEl.dataset.scrubbing === 'true') {
+        dwell.lastMediaTime = cur;
+        return;
+      }
+
       const delta = cur - dwell.lastMediaTime;
       if (delta > 0 && delta <= 2.5) {
         dwell.playedSeconds += delta;
@@ -196,12 +202,15 @@ export function useFeedDwellTracking({
         const tail = Math.max(0, dur - dwell.lastMediaTime);
         if (tail <= 2.5) {
           dwell.playedSeconds += tail + cur;
+          dwell.didComplete = true;
         }
-        dwell.didComplete = true;
       }
       dwell.lastMediaTime = cur;
 
-      if (dur > 0 && (cur >= dur - 0.5 || dwell.playedSeconds >= dur * 0.95)) {
+      if (
+        dur > 0 &&
+        ((cur >= dur - 0.5 && dwell.playedSeconds >= dur * 0.5) || dwell.playedSeconds >= dur * 0.95)
+      ) {
         dwell.didComplete = true;
       }
     };

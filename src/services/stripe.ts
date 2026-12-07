@@ -11,9 +11,13 @@ import { supabase } from '@/services/supabase';
 
 export interface StripeCheckoutOptions {
   email: string;
-  amount: number; // in USD or specified currency
+  amount: number; // in cents (e.g. 99 = $0.99, 500 = $5.00)
   currency?: string;
   reference?: string;
+  purpose?: 'pro' | 'tip';
+  creatorId?: string;
+  videoId?: string | null;
+  tipMessage?: string | null;
 }
 
 export interface StripeCheckoutResult {
@@ -58,6 +62,10 @@ export async function createStripeSession(
       amount: options.amount,
       currency: options.currency || 'USD',
       reference: options.reference || generateStripeReference(),
+      ...(options.purpose ? { purpose: options.purpose } : {}),
+      ...(options.creatorId ? { creatorId: options.creatorId } : {}),
+      ...(options.videoId ? { videoId: options.videoId } : {}),
+      ...(options.tipMessage ? { tipMessage: options.tipMessage } : {}),
     }),
   });
 

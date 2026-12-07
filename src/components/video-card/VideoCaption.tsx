@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { Fragment, memo } from 'react';
 import { Music2 } from 'lucide-react';
 
 interface VideoCaptionProps {
@@ -11,9 +11,36 @@ interface VideoCaptionProps {
   onToggleExpand: () => void;
   onOpenChannel: () => void;
   onOpenSound?: (audioTrackId: string, audioTitle: string) => void;
+  onOpenTag?: (tag: string) => void;
 }
 
-/** Bottom-left creator handle, expandable caption, and tappable original sound overlay. */
+const HASHTAG_TOKEN_RE = /(#[\p{L}\p{N}_]+)/gu;
+
+function renderCaptionWithHashtags(text: string, onOpenTag?: (tag: string) => void) {
+  if (!onOpenTag || !text.includes('#')) return text;
+  const parts = text.split(HASHTAG_TOKEN_RE);
+  return parts.map((part, idx) => {
+    if (part.startsWith('#') && part.length > 1) {
+      const normalized = part.slice(1).toLowerCase();
+      return (
+        <button
+          key={`${normalized}-${idx}`}
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenTag(normalized);
+          }}
+          className="inline font-semibold text-white hover:underline"
+        >
+          {part}
+        </button>
+      );
+    }
+    return <Fragment key={idx}>{part}</Fragment>;
+  });
+}
+
+/** Bottom-left creator handle, expandable caption, clickable hashtags, and tappable original sound overlay. */
 export const VideoCaption = memo(function VideoCaption({
   creatorName,
   title,
@@ -24,6 +51,7 @@ export const VideoCaption = memo(function VideoCaption({
   onToggleExpand,
   onOpenChannel,
   onOpenSound,
+  onOpenTag,
 }: VideoCaptionProps) {
   const captionText = [title, description].filter(Boolean).join(' ');
   const canExpand = captionText.length > 88;
@@ -42,8 +70,10 @@ export const VideoCaption = memo(function VideoCaption({
         @{creatorName}
       </button>
       <h2 className={`video-caption-copy text-[15px] leading-snug text-white [text-shadow:0_1px_3px_rgba(0,0,0,0.95)] sm:text-base ${expanded ? '' : 'line-clamp-2'}`}>
-        <span className="font-semibold">{title}</span>
-        {description && <span className="font-normal text-white/85"> {description}</span>}
+        <span className="font-semibold">{renderCaptionWithHashtags(title, onOpenTag)}</span>
+        {description && (
+          <span className="font-normal text-white/85"> {renderCaptionWithHashtags(description, onOpenTag)}</span>
+        )}
       </h2>
       {canExpand && (
         <button

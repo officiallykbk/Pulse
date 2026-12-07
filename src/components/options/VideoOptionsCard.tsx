@@ -1,4 +1,4 @@
-import { Bookmark, Flag, Link, Send, SlidersHorizontal, X } from 'lucide-react';
+import { Bookmark, Download, EyeOff, Flag, Link, MessageCircle, Send, SlidersHorizontal, UserX, X } from 'lucide-react';
 import type { Video } from '@/types';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { formatShareCount } from './optionsUtils';
@@ -13,6 +13,10 @@ interface VideoOptionsCardProps {
   onShare: () => void;
   onCopyLink: () => void;
   onSave: () => void;
+  onShareWhatsApp?: () => void;
+  onDownloadVideo?: () => void;
+  onNotInterested?: () => void;
+  onBlockCreator?: () => void;
   onOpenReport: () => void;
   onClose: () => void;
 }
@@ -27,9 +31,14 @@ export function VideoOptionsCard({
   onShare,
   onCopyLink,
   onSave,
+  onShareWhatsApp,
+  onDownloadVideo,
+  onNotInterested,
+  onBlockCreator,
   onOpenReport,
   onClose,
 }: VideoOptionsCardProps) {
+  const creatorLabel = video.uploader?.display_name?.trim() || 'creator';
   return (
     <>
       <div className="mb-4 flex items-center gap-3 rounded-xl bg-surface-elevated p-3">
@@ -88,6 +97,50 @@ export function VideoOptionsCard({
           <Bookmark className={`h-5 w-5 text-white/70 ${saved ? 'fill-white' : ''}`} />
           <span className="text-sm text-white">{saved ? 'Remove from Saved' : 'Save video'}</span>
         </button>
+
+        {onShareWhatsApp && (
+          <button
+            type="button"
+            onClick={onShareWhatsApp}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-3 transition-colors active:bg-surface-elevated"
+          >
+            <MessageCircle className="h-5 w-5 text-white/70" />
+            <span className="text-sm text-white">Share to WhatsApp</span>
+          </button>
+        )}
+
+        {onDownloadVideo && (
+          <button
+            type="button"
+            onClick={onDownloadVideo}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-3 transition-colors active:bg-surface-elevated"
+          >
+            <Download className="h-5 w-5 text-white/70" />
+            <span className="text-sm text-white">Save to device</span>
+          </button>
+        )}
+
+        {!isOwner && onNotInterested && (
+          <button
+            type="button"
+            onClick={onNotInterested}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-3 transition-colors active:bg-surface-elevated"
+          >
+            <EyeOff className="h-5 w-5 text-white/70" />
+            <span className="text-sm text-white">Not interested</span>
+          </button>
+        )}
+
+        {!isOwner && video.uploader_id && onBlockCreator && (
+          <button
+            type="button"
+            onClick={onBlockCreator}
+            className="flex w-full items-center gap-3 rounded-lg px-3 py-3 transition-colors active:bg-surface-elevated"
+          >
+            <UserX className="h-5 w-5 text-white/70" />
+            <span className="text-sm text-white">Block @{creatorLabel}</span>
+          </button>
+        )}
 
         {!isOwner && (
           <button

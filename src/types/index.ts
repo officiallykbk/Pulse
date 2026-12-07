@@ -34,6 +34,8 @@ export interface Video {
   reviewed_by?: string | null;
   reviewed_at?: string | null;
   hls_master_url?: string | null;
+  share_mp4_url?: string | null;
+  captions_url?: string | null;
   category?: string | null;
   tags?: string[];
   comments_enabled?: boolean;
@@ -123,6 +125,28 @@ export interface CreatorTipRecord {
   payment_reference: string;
   message: string | null;
   created_at: string;
+}
+
+export type CreatorPayoutStatus = 'pending' | 'processing' | 'paid' | 'rejected';
+
+export interface CreatorPayoutRequest {
+  id: string;
+  creator_id: string;
+  amount_pesewas: number;
+  momo_network: 'MTN' | 'VODAFONE' | 'AIRTELTIGO';
+  momo_number: string;
+  account_name: string;
+  status: CreatorPayoutStatus;
+  admin_note: string | null;
+  paid_reference: string | null;
+  processed_by: string | null;
+  created_at: string;
+  processed_at: string | null;
+  creator?: {
+    id: string;
+    display_name: string | null;
+    avatar_url: string | null;
+  } | null;
 }
 
 export interface Subscription {

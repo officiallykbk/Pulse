@@ -1,5 +1,5 @@
 import { supabase } from '@/services/supabase';
-import type { Video, Comment, Profile } from '@/types';
+import type { Video, Comment, Profile, CreatorPayoutRequest, CreatorPayoutStatus } from '@/types';
 import type { SafetyCategory, SafetyReportSource, SafetyTargetType } from '@/types/safety';
 
 export interface PendingVideo extends Video {
@@ -494,4 +494,80 @@ export async function unbanUser(userId: string): Promise<void> {
   if (error) {
     throw new Error(`Failed to unban user: ${error.message}`);
   }
+}
+
+/**
+ * Fetch creator payout withdrawal requests for admin settlement.
+ */
+export async function getCreatorPayoutRequestsForAdmin(
+  statusFilter: 'all' | CreatorPayoutStatus = 'all',
+  limit = 60
+): Promise<CreatorPayoutRequest[]> {
+  let query = supabase
+    .from('creator_payout_requests')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+
+  if (statusFilter !== 'all') {
+    query = query.eq('status', statusFilter);
+  }
+
+  const { data: rows, error } = await query;
+  if (error) {
+    throw new Error(`Failed to load payout requests: ${error.message}`);
+  }
+  if (!rows || rows.length === 0) return [];
+
+  const creatorIds = [...new Set(rows.map((r) => r.creator_id).filter(Boolean))] as string[];
+  const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null }>();
+
+  if (creatorIds.length > 0) {
+    const { data: profiles } = await supabase
+      .from('profiles')
+      .select('id, display_name, avatar_url')
+      .in('id', creatorIds);
+
+    (profiles ?? []).forEach((p) => profileMap.set(p.id, p));
+  }
+
+  const priorityOrder: Record<CreatorPayoutStatus, number> = {
+    pending: 0,
+    processing: 1,
+    paid: 2,
+    rejected: 3,
+  };
+
+  return (rows as CreatorPayoutRequest[])
+    .map((r) => ({
+      ...r,
+      creator: profileMap.get(r.creator_id) ?? null,
+    }))
+    .sort((a, b) => {
+      const rankDiff = priorityOrder[a.status] - priorityOrder[b.status];
+      if (rankDiff !== 0) return rankDiff;
+      return new Date(b.created_at).getTime() - new Date(a.created_at).getTime();
+    });
+}
+
+/**
+ * Process a creator payout request as an administrator (processing, paid with MoMo reference, or rejected with note).
+ */
+export async function processCreatorPayoutRequest(
+  requestId: string,
+  status: 'processing' | 'paid' | 'rejected',
+  options?: { paidReference?: string; adminNote?: string }
+): Promise<CreatorPayoutRequest> {
+  const { data, error } = await supabase.rpc('process_creator_payout_request', {
+    p_request_id: requestId,
+    p_status: status,
+    p_paid_reference: options?.paidReference?.trim() || null,
+    p_admin_note: options?.adminNote?.trim() || null,
+  });
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Failed to update payout request');
+  }
+
+  return data as CreatorPayoutRequest;
 }

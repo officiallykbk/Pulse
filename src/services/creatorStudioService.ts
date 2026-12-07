@@ -1,5 +1,5 @@
 import { supabase } from '@/services/supabase';
-import type { CreatorTipRecord } from '@/types';
+import type { CreatorPayoutRequest, CreatorTipRecord } from '@/types';
 import type { MobileNetwork } from '@/services/moolre';
 
 export interface CreatorStudioSummary {
@@ -67,6 +67,16 @@ export interface CreatorPayoutProfile {
   momo_number: string;
   account_name: string;
   updated_at?: string;
+}
+
+export interface CreatorPayoutSummary {
+  lifetime_net_pesewas: number;
+  usd_net_cents?: number;
+  pending_payout_pesewas: number;
+  paid_payout_pesewas: number;
+  available_balance_pesewas: number;
+  has_active_request: boolean;
+  min_payout_pesewas: number;
 }
 
 export async function getCreatorStudioOverview(days = 30): Promise<CreatorStudioOverview> {
@@ -186,4 +196,65 @@ export async function getReceivedCreatorTips(creatorId: string): Promise<Creator
 
   if (error || !data) return [];
   return data as CreatorTipRecord[];
+}
+
+export const MIN_PAYOUT_PESEWAS = 2000; // GHS 20.00
+
+export async function getCreatorPayoutSummary(): Promise<CreatorPayoutSummary> {
+  const { data, error } = await supabase.rpc('get_creator_payout_summary');
+  if (error || !data) {
+    return {
+      lifetime_net_pesewas: 0,
+      pending_payout_pesewas: 0,
+      paid_payout_pesewas: 0,
+      available_balance_pesewas: 0,
+      has_active_request: false,
+      min_payout_pesewas: MIN_PAYOUT_PESEWAS,
+    };
+  }
+  const row = data as Partial<CreatorPayoutSummary>;
+  return {
+    lifetime_net_pesewas: Number(row.lifetime_net_pesewas ?? 0),
+    usd_net_cents: Number(row.usd_net_cents ?? 0),
+    pending_payout_pesewas: Number(row.pending_payout_pesewas ?? 0),
+    paid_payout_pesewas: Number(row.paid_payout_pesewas ?? 0),
+    available_balance_pesewas: Number(row.available_balance_pesewas ?? 0),
+    has_active_request: Boolean(row.has_active_request),
+    min_payout_pesewas: Number(row.min_payout_pesewas ?? MIN_PAYOUT_PESEWAS),
+  };
+}
+
+export async function getCreatorPayoutRequests(creatorId: string): Promise<CreatorPayoutRequest[]> {
+  const { data, error } = await supabase
+    .from('creator_payout_requests')
+    .select('*')
+    .eq('creator_id', creatorId)
+    .order('created_at', { ascending: false })
+    .limit(25);
+
+  if (error || !data) return [];
+  return data as CreatorPayoutRequest[];
+}
+
+export async function requestCreatorPayout(
+  amountPesewas: number
+): Promise<{ request: CreatorPayoutRequest; available_balance_pesewas: number }> {
+  const rounded = Math.round(amountPesewas);
+  if (!Number.isFinite(rounded) || rounded < MIN_PAYOUT_PESEWAS) {
+    throw new Error('Minimum payout withdrawal is GHS 20.00');
+  }
+
+  const { data, error } = await supabase.rpc('request_creator_payout', {
+    p_amount_pesewas: rounded,
+  });
+
+  if (error || !data) {
+    throw new Error(error?.message || 'Could not submit payout request');
+  }
+
+  const payload = data as {
+    request: CreatorPayoutRequest;
+    available_balance_pesewas: number;
+  };
+  return payload;
 }

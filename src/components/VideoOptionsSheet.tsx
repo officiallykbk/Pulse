@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import type { Video } from '@/types';
 import { toast } from 'sonner';
+import { isWhatsAppShareEnabled } from '@/config/features';
 import { sessionService } from '@/services/session';
+import { getDownloadableMp4Url, saveVideoToDevice, shareToWhatsApp } from '@/services/whatsappShare';
 import { useOptionsSheetModal } from './options/useOptionsSheetModal';
 import { VideoOptionsCard } from './options/VideoOptionsCard';
 import { SafetyReportDialog } from './safety/SafetyReportDialog';
@@ -19,6 +21,8 @@ interface VideoOptionsSheetProps {
   onClose: () => void;
   onSave: () => void;
   onShare: () => void;
+  onNotInterested?: () => void;
+  onBlockCreator?: () => void;
   onVideoUpdated?: (updated: Video) => void;
   onVideoDeleted?: (videoId: string) => void;
 }
@@ -33,6 +37,8 @@ export function VideoOptionsSheet({
   onClose,
   onSave,
   onShare,
+  onNotInterested,
+  onBlockCreator,
   onVideoUpdated,
   onVideoDeleted,
 }: VideoOptionsSheetProps) {
@@ -62,6 +68,28 @@ export function VideoOptionsSheet({
       handleClose();
     } catch {
       toast.error('Could not copy the video link');
+    }
+  };
+
+  const whatsappEnabled = isWhatsAppShareEnabled() && video.visibility !== 'private';
+  const canDownload = whatsappEnabled && Boolean(getDownloadableMp4Url(video));
+
+  const handleShareWhatsApp = async () => {
+    try {
+      await shareToWhatsApp(video, shareUrl);
+      handleClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not share to WhatsApp');
+    }
+  };
+
+  const handleDownloadVideo = () => {
+    const ok = saveVideoToDevice(video);
+    if (ok) {
+      toast.success('Downloading video…');
+      handleClose();
+    } else {
+      toast.error('Download unavailable for this video');
     }
   };
 
@@ -114,6 +142,14 @@ export function VideoOptionsSheet({
           onSave={() => {
             void handleClose().then(onSave);
           }}
+          onShareWhatsApp={whatsappEnabled ? () => void handleShareWhatsApp() : undefined}
+          onDownloadVideo={canDownload ? handleDownloadVideo : undefined}
+          onNotInterested={onNotInterested ? () => {
+            void handleClose().then(onNotInterested);
+          } : undefined}
+          onBlockCreator={onBlockCreator ? () => {
+            void handleClose().then(onBlockCreator);
+          } : undefined}
           onOpenReport={() => setReportDialogOpen(true)}
           onClose={handleClose}
         />

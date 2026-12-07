@@ -30,7 +30,10 @@ async function enrichSingleVideoWithProfile(video: Video): Promise<Video> {
  * inside PostgreSQL `public.get_feed` behind the `/api/feed` seam. No ranking or
  * fallback ordering runs in the browser.
  */
+export type FeedMode = 'for_you' | 'following';
+
 export function useVideos() {
+  const [feedMode, setFeedModeState] = useState<FeedMode>('for_you');
   const [videos, setVideos] = useState<Video[]>([]);
   const [initialLoading, setInitialLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -38,10 +41,13 @@ export function useVideos() {
   const [error, setError] = useState<string | null>(null);
   const loadingMoreRef = useRef(false);
   const videosRef = useRef<Video[]>([]);
+  const feedModeRef = useRef<FeedMode>('for_you');
 
   videosRef.current = videos;
+  feedModeRef.current = feedMode;
 
-  const loadVideos = useCallback(async (reset: boolean = false) => {
+  const loadVideos = useCallback(async (reset: boolean = false, modeOverride?: FeedMode) => {
+    const activeMode = modeOverride ?? feedModeRef.current;
     if (reset) {
       setInitialLoading(true);
       setHasMore(true);
@@ -55,13 +61,22 @@ export function useVideos() {
     try {
       const isSignedIn = Boolean(sessionService.getSnapshot().user);
       const sessionId = getFeedSessionId(isSignedIn);
-      const excludeIds = reset ? [] : videosRef.current.map((v) => v.id).slice(-100);
 
-      const rpcRes = await supabase.rpc('get_feed', {
-        p_limit: PAGE_SIZE,
-        p_session_id: sessionId,
-        p_exclude_video_ids: excludeIds,
-      });
+      let rpcRes;
+      if (activeMode === 'following') {
+        const lastVideo = reset ? null : videosRef.current[videosRef.current.length - 1];
+        rpcRes = await supabase.rpc('get_following_feed', {
+          p_limit: PAGE_SIZE,
+          p_cursor_created_at: lastVideo?.created_at ?? null,
+        });
+      } else {
+        const excludeIds = reset ? [] : videosRef.current.map((v) => v.id).slice(-100);
+        rpcRes = await supabase.rpc('get_feed', {
+          p_limit: PAGE_SIZE,
+          p_session_id: sessionId,
+          p_exclude_video_ids: excludeIds,
+        });
+      }
 
       if (rpcRes.error) {
         setError(rpcRes.error.message || 'Unable to load feed');
@@ -149,7 +164,7 @@ export function useVideos() {
       const { data: queriedData, error: selectError } = await supabase
         .from('videos')
         .select(
-          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, category, tags, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at',
+          'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, category, tags, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at',
         )
         .eq('id', videoId)
         .eq('is_active', true)
@@ -188,7 +203,28 @@ export function useVideos() {
     setVideos((current) => (current.some((v) => v.id === video.id) ? current : [video, ...current]));
   }, []);
 
+  const removeVideo = useCallback((videoId: string) => {
+    setVideos((current) => current.filter((v) => v.id !== videoId));
+  }, []);
+
+  const removeVideosByCreator = useCallback((creatorId: string) => {
+    setVideos((current) => current.filter((v) => v.uploader_id !== creatorId));
+  }, []);
+
+  const setFeedMode = useCallback(
+    (nextMode: FeedMode) => {
+      if (nextMode === feedModeRef.current) return;
+      feedModeRef.current = nextMode;
+      setFeedModeState(nextMode);
+      setVideos([]);
+      void loadVideos(true, nextMode);
+    },
+    [loadVideos]
+  );
+
   return {
+    feedMode,
+    setFeedMode,
     videos,
     initialLoading,
     loadingMore,
@@ -197,6 +233,8 @@ export function useVideos() {
     loadVideos,
     loadVideoById,
     injectVideo,
+    removeVideo,
+    removeVideosByCreator,
     recordFeedSignal,
   };
 }

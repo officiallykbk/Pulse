@@ -12,6 +12,7 @@ import { AdminDashboard } from '@/components/AdminDashboard';
 import { CreatorStudioScreen } from '@/components/CreatorStudioScreen';
 import { NotificationsScreen } from '@/components/NotificationsScreen';
 import { SoundScreen } from '@/components/SoundScreen';
+import { TagScreen } from '@/components/TagScreen';
 import { TermsScreen } from '@/components/TermsScreen';
 import { PrivacyScreen } from '@/components/PrivacyScreen';
 import { SafetyCenterScreen } from '@/components/SafetyCenterScreen';
@@ -21,14 +22,16 @@ import { AuthScreen } from '@/components/AuthScreen';
 import { ProUpgradeModal } from '@/components/ProUpgradeModal';
 import { SideRail } from '@/components/SideRail';
 import { useAuth } from '@/hooks/useAuth';
-import { useVideos } from '@/hooks/useVideos';
+import { useVideos, type FeedMode } from '@/hooks/useVideos';
 import { useUserVideos } from '@/hooks/useUserVideos';
 import { useNavigation, backLabel, type MainView } from '@/hooks/useNavigation';
 import { usePaymentReturn } from '@/hooks/usePaymentReturn';
 import { dailyActivity } from '@/lib/dailyActivity';
 import { trackGuestSessionStartOnce } from '@/lib/funnelTelemetry';
 import { ageVerificationService } from '@/services/ageVerification';
+import { flushFeedOutcome, getFeedSessionId } from '@/services/feedRanker';
 import { getUnreadNotificationCount } from '@/services/notificationsService';
+import { blockUser } from '@/services/userBlocksService';
 import type { Video } from '@/types';
 import { APP_IDENTITY } from '@/config/appIdentity';
 import { toast } from 'sonner';
@@ -36,7 +39,20 @@ import { authReasons, type AuthRequest } from '@/lib/authIntent';
 
 function App() {
   const { user, tier, loading, signIn, signUp, signOut } = useAuth();
-  const { videos, initialLoading, loadingMore, hasMore, loadVideos, loadVideoById, injectVideo, recordFeedSignal } = useVideos();
+  const {
+    feedMode,
+    setFeedMode,
+    videos,
+    initialLoading,
+    loadingMore,
+    hasMore,
+    loadVideos,
+    loadVideoById,
+    injectVideo,
+    removeVideo,
+    removeVideosByCreator,
+    recordFeedSignal,
+  } = useVideos();
   const { uploaded, liked: likedVideos, loading: userVideosLoading, refresh: refreshUserVideos } = useUserVideos(user?.id ?? null);
   const { entries, current, parent, push, back, selectTab, rememberVideo } = useNavigation();
   const view = current.view;
@@ -92,6 +108,12 @@ function App() {
   useEffect(() => {
     if (view === 'profile' && user) void refreshUserVideos();
   }, [view, user, refreshUserVideos]);
+  useEffect(() => {
+    if (!user && feedMode === 'following') {
+      setFeedMode('for_you');
+    }
+  }, [user, feedMode, setFeedMode]);
+
   useEffect(() => {
     if (!user) {
       setUnreadCount(0);
@@ -162,6 +184,68 @@ function App() {
     else push({ view: 'channel', creator });
   }, [parent, back, push]);
 
+  const handleOpenTag = useCallback((tag: string) => {
+    const clean = tag.replace(/^#/, '').trim().toLowerCase();
+    if (!clean) return;
+    if (parent?.view === 'tag' && parent.tag === clean) back();
+    else push({ view: 'tag', tag: clean });
+  }, [parent, back, push]);
+
+  const handleFeedModeChange = useCallback((nextMode: FeedMode) => {
+    if (nextMode === 'following' && !user) {
+      requireAuth({
+        reason: 'sign-in',
+        resume: () => setFeedMode('following'),
+      });
+      return;
+    }
+    setFeedMode(nextMode);
+  }, [user, requireAuth, setFeedMode]);
+
+  const handleNotInterested = useCallback((video: Video) => {
+    if (video.served_id) {
+      flushFeedOutcome({
+        servedId: video.served_id,
+        sessionId: getFeedSessionId(Boolean(user)),
+        outcome: 'skip',
+        firstFrameMs: null,
+        watchedMs: 0,
+        didComplete: false,
+        didSkip: true,
+        didLike: false,
+        didSave: false,
+        didSend: false,
+      });
+    }
+    removeVideo(video.id);
+    toast('We’ll show fewer reels like this');
+  }, [user, removeVideo]);
+
+  const handleBlockCreator = useCallback((video: Video) => {
+    const targetId = video.uploader_id;
+    if (!targetId) return;
+    const creatorLabel = video.uploader?.display_name?.trim() || 'creator';
+
+    const executeBlock = async () => {
+      try {
+        await blockUser(targetId);
+        removeVideosByCreator(targetId);
+        toast.success(`Blocked @${creatorLabel}`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not block creator');
+      }
+    };
+
+    if (!user) {
+      requireAuth({
+        reason: 'sign-in',
+        resume: executeBlock,
+      });
+      return;
+    }
+    void executeBlock();
+  }, [user, requireAuth, removeVideosByCreator]);
+
   const handleSelectTab = (tab: MainView) => {
     if (!adLocked) selectTab(tab);
   };
@@ -207,6 +291,11 @@ function App() {
                 backLabel={backLabel(parent)}
                 onOpenChannel={handleOpenChannel}
                 onOpenSound={(audioTrackId, audioTitle) => push({ view: 'sound', audioTrackId, audioTitle })}
+                onOpenTag={handleOpenTag}
+                onNotInterested={visit.view === 'home' ? handleNotInterested : undefined}
+                onBlockCreator={handleBlockCreator}
+                feedMode={visit.view === 'home' ? feedMode : undefined}
+                onFeedModeChange={visit.view === 'home' ? handleFeedModeChange : undefined}
                 onAdLockChange={setAdLocked}
                 onFeedSignal={visit.view === 'home' ? recordFeedSignal : (video, signal) => recordFeedSignal(video, signal)}
                 initialVideoId={visit.view === 'home' && resolvedVideoId === visit.videoId && !videos.some((video) => video.id === visit.videoId) ? undefined : visit.videoId}
@@ -232,6 +321,8 @@ function App() {
               <SearchScreen
                 onBack={back}
                 onPlayVideo={handlePlayVideo}
+                onOpenChannel={handleOpenChannel}
+                onOpenTag={handleOpenTag}
               />
             )}
 
@@ -313,6 +404,14 @@ function App() {
                   setUploadSound(sound);
                   selectTab('upload');
                 }}
+              />
+            )}
+
+            {visit.view === 'tag' && (
+              <TagScreen
+                tag={visit.tag}
+                onBack={back}
+                onPlayVideo={handlePlayVideo}
               />
             )}
 

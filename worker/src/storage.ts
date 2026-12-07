@@ -114,6 +114,33 @@ export class StorageService {
     return urls;
   }
 
+  /**
+   * Uploads a watermarked 360p MP4 to `share/<videoId>.mp4` for WhatsApp sharing (non-private videos only).
+   */
+  async uploadShareMp4(videoId: string, shareMp4Path: string): Promise<string> {
+    const storageKey = `share/${videoId}.mp4`;
+    const fileBuffer = await fs.readFile(shareMp4Path);
+
+    const { error } = await this.supabase.storage
+      .from(this.bucket)
+      .upload(storageKey, fileBuffer, {
+        contentType: 'video/mp4',
+        upsert: true,
+        cacheControl: '31536000',
+      });
+
+    if (error) {
+      throw new Error(`Failed to upload ${storageKey} to storage: ${error.message}`);
+    }
+
+    if (this.cdnBaseUrl) {
+      return `${this.cdnBaseUrl}/${storageKey}`;
+    }
+
+    const { data } = this.supabase.storage.from(this.bucket).getPublicUrl(storageKey);
+    return data.publicUrl;
+  }
+
   private async collectFilesRecursively(dir: string): Promise<string[]> {
     const results: string[] = [];
     const entries = await fs.readdir(dir, { withFileTypes: true });

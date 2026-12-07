@@ -19,14 +19,15 @@ interface NotificationsScreenProps {
 
 type InboxFilter = 'all' | 'comments' | 'social' | 'tips';
 
-function describeAction(type: NotificationType): string {
-  switch (type) {
+function describeAction(item: NotificationItem): string {
+  switch (item.type) {
     case 'like': return 'liked your reel';
     case 'comment': return 'commented on your reel';
     case 'reply': return 'replied to your comment';
     case 'follow': return 'started following you';
-    case 'tip': return 'sent you a Dash';
-    case 'moderation': return 'updated your video status';
+    case 'tip': return item.actor_id ? 'sent you a Dash' : 'sent a payout update';
+    case 'moderation':
+      return item.preview_text?.startsWith('Payout') ? 'updated your payout request' : 'updated your video status';
   }
 }
 
@@ -197,7 +198,9 @@ export function NotificationsScreen({
         ) : (
           <div className="space-y-2">
             {filtered.map((item) => {
-              const actorName = item.actor?.display_name?.trim() || 'Pulse member';
+              const actorName =
+                item.actor?.display_name?.trim() ||
+                (item.actor_id ? 'Pulse member' : 'Pulse');
               return (
                 <button
                   key={item.id}
@@ -223,7 +226,7 @@ export function NotificationsScreen({
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs leading-5 text-white/85">
-                      <strong className="font-semibold text-white">{actorName}</strong> {describeAction(item.type)}
+                      <strong className="font-semibold text-white">{actorName}</strong> {describeAction(item)}
                     </p>
                     {item.preview_text && (
                       <p className="mt-0.5 truncate text-xs text-white/50">{item.preview_text}</p>
