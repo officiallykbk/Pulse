@@ -53,6 +53,7 @@ interface RawFeedRow {
   uploader_display_name?: string | null;
   uploader_avatar_url?: string | null;
   uploader_tips_enabled?: boolean | null;
+  uploader_is_verified?: boolean | null;
   is_active: boolean;
   status: string;
   visibility: string;
@@ -61,6 +62,8 @@ interface RawFeedRow {
   hls_master_url?: string | null;
   share_mp4_url?: string | null;
   captions_url?: string | null;
+  media_type?: 'video' | 'carousel';
+  carousel_images?: unknown[] | null;
   category?: string | null;
   tags?: string[];
   audio_track_id?: string | null;
@@ -147,63 +150,129 @@ async function parseFeedParams(request: Request): Promise<FeedRequestPayload> {
   };
 }
 
+interface ExtendedMediaFields {
+  share_mp4_url: string | null;
+  captions_url: string | null;
+  media_type: 'video' | 'carousel';
+  carousel_images: unknown[] | null;
+}
+
+let lastScheduledCheckAt = 0;
+
+function triggerDueScheduledPublishIfNeeded(supabaseUrl: string, serviceKey: string): void {
+  const now = Date.now();
+  if (now - lastScheduledCheckAt < 60_000) return;
+  lastScheduledCheckAt = now;
+  const endpoint = new URL('/rest/v1/rpc/publish_due_scheduled_videos', supabaseUrl).toString();
+  void fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+    },
+    body: '{}',
+  }).catch(() => {});
+}
+
 async function hydrateWave3MediaFields(
   rows: RawFeedRow[],
   supabaseUrl: string,
   serviceKey: string
-): Promise<Map<string, { share_mp4_url: string | null; captions_url: string | null }>> {
-  const map = new Map<string, { share_mp4_url: string | null; captions_url: string | null }>();
+): Promise<{
+  mediaMap: Map<string, ExtendedMediaFields>;
+  verifiedCreators: Set<string>;
+}> {
+  const mediaMap = new Map<string, ExtendedMediaFields>();
+  const verifiedCreators = new Set<string>();
   const ids = rows.map((r) => r.id).filter((id) => UUID_REGEX.test(id));
-  if (ids.length === 0) return map;
+  const uploaderIds = [...new Set(rows.map((r) => r.uploader_id).filter((id): id is string => Boolean(id && UUID_REGEX.test(id))))];
+  if (ids.length === 0) return { mediaMap, verifiedCreators };
 
-  try {
-    const endpoint = `${new URL('/rest/v1/videos', supabaseUrl).toString()}?select=id,share_mp4_url,captions_url&id=in.(${ids.join(',')})`;
-    const res = await fetch(endpoint, {
-      method: 'GET',
-      headers: {
-        Accept: 'application/json',
-        apikey: serviceKey,
-        Authorization: `Bearer ${serviceKey}`,
-      },
-    });
-    if (!res.ok) return map;
-    const list = (await res.json().catch(() => [])) as Array<{
-      id?: string;
-      share_mp4_url?: string | null;
-      captions_url?: string | null;
-    }>;
-    for (const item of list) {
-      if (typeof item.id === 'string') {
-        map.set(item.id, {
-          share_mp4_url: item.share_mp4_url ?? null,
-          captions_url: item.captions_url ?? null,
-        });
+  const headers = {
+    Accept: 'application/json',
+    apikey: serviceKey,
+    Authorization: `Bearer ${serviceKey}`,
+  };
+
+  await Promise.all([
+    (async () => {
+      try {
+        const endpoint = `${new URL('/rest/v1/videos', supabaseUrl).toString()}?select=id,share_mp4_url,captions_url,media_type,carousel_images&id=in.(${ids.join(',')})`;
+        const res = await fetch(endpoint, { method: 'GET', headers });
+        if (!res.ok) return;
+        const list = (await res.json().catch(() => [])) as Array<{
+          id?: string;
+          share_mp4_url?: string | null;
+          captions_url?: string | null;
+          media_type?: string | null;
+          carousel_images?: unknown[] | null;
+        }>;
+        for (const item of list) {
+          if (typeof item.id === 'string') {
+            mediaMap.set(item.id, {
+              share_mp4_url: item.share_mp4_url ?? null,
+              captions_url: item.captions_url ?? null,
+              media_type: item.media_type === 'carousel' ? 'carousel' : 'video',
+              carousel_images: Array.isArray(item.carousel_images) ? item.carousel_images : null,
+            });
+          }
+        }
+      } catch {
+        // Fail-open if Wave 3/5 migrations are not applied yet
       }
-    }
-  } catch {
-    // Fail-open if Wave 3 migration is not applied yet
-  }
-  return map;
+    })(),
+    (async () => {
+      if (uploaderIds.length === 0) return;
+      try {
+        const endpoint = `${new URL('/rest/v1/profiles', supabaseUrl).toString()}?select=id,is_verified&id=in.(${uploaderIds.join(',')})`;
+        const res = await fetch(endpoint, { method: 'GET', headers });
+        if (!res.ok) return;
+        const list = (await res.json().catch(() => [])) as Array<{ id?: string; is_verified?: boolean }>;
+        for (const prof of list) {
+          if (typeof prof.id === 'string' && prof.is_verified === true) {
+            verifiedCreators.add(prof.id);
+          }
+        }
+      } catch {
+        // Fail-open if Wave 5 migration is not applied yet
+      }
+    })(),
+  ]);
+
+  return { mediaMap, verifiedCreators };
 }
 
 function formatFeedRows(
   rows: RawFeedRow[],
-  mediaExtras: Map<string, { share_mp4_url: string | null; captions_url: string | null }>
+  hydrated: {
+    mediaMap: Map<string, ExtendedMediaFields>;
+    verifiedCreators: Set<string>;
+  }
 ) {
   return rows.map((row) => {
     const {
       uploader_display_name,
       uploader_avatar_url,
       uploader_tips_enabled,
+      uploader_is_verified,
       ...rest
     } = row;
-    const extra = mediaExtras.get(row.id);
+    const extra = hydrated.mediaMap.get(row.id);
     const shareMp4Url =
       row.visibility === 'private' ? null : (row.share_mp4_url ?? extra?.share_mp4_url ?? null);
     const captionsUrl = row.captions_url ?? extra?.captions_url ?? null;
+    const mediaType = row.media_type ?? extra?.media_type ?? 'video';
+    const carouselImages = row.carousel_images ?? extra?.carousel_images ?? null;
+    const isVerified =
+      typeof uploader_is_verified === 'boolean'
+        ? uploader_is_verified
+        : Boolean(row.uploader_id && hydrated.verifiedCreators.has(row.uploader_id));
 
     return {
       ...rest,
+      media_type: mediaType,
+      ...(carouselImages ? { carousel_images: carouselImages } : {}),
       ...(shareMp4Url ? { share_mp4_url: shareMp4Url } : {}),
       ...(captionsUrl ? { captions_url: captionsUrl } : {}),
       uploader: row.uploader_id
@@ -212,6 +281,7 @@ function formatFeedRows(
             display_name: uploader_display_name ?? null,
             avatar_url: uploader_avatar_url ?? null,
             ...(typeof uploader_tips_enabled === 'boolean' ? { tips_enabled: uploader_tips_enabled } : {}),
+            ...(isVerified ? { is_verified: true } : {}),
           }
         : null,
     };
@@ -257,6 +327,7 @@ async function handleFeedRequest({
 
   const params = await parseFeedParams(request);
   const effectiveSessionId = allowPersonalise ? params.sessionId : null;
+  triggerDueScheduledPublishIfNeeded(supabaseUrl, serviceKey);
 
   try {
     if (params.mode === 'following') {

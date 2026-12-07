@@ -14,12 +14,24 @@ interface Env {
 
 const MAX_VIDEO_SIZE = 100 * 1024 * 1024; // 100MB
 const MAX_POSTER_SIZE = 5 * 1024 * 1024;  // 5MB
+const MAX_CAROUSEL_IMAGE_SIZE = 2 * 1024 * 1024; // 2MB per compressed slide
+const MAX_CAPTIONS_SIZE = 256 * 1024; // 256KB WebVTT
 
 const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm', 'video/quicktime'];
 const ALLOWED_VIDEO_EXTS = ['mp4', 'webm', 'mov'];
 
 const ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/webp', 'image/png'];
 const ALLOWED_IMAGE_EXTS = ['jpg', 'jpeg', 'webp', 'png'];
+
+const ALLOWED_CAPTIONS_MIMES = ['text/vtt', 'text/plain', 'application/octet-stream'];
+const ALLOWED_CAPTIONS_EXTS = ['vtt'];
+
+type AllowedPrefix = 'raw' | 'posters' | 'carousel' | 'captions';
+
+function resolvePrefix(raw?: string): AllowedPrefix {
+  if (raw === 'posters' || raw === 'carousel' || raw === 'captions') return raw;
+  return 'raw';
+}
 
 export async function onRequestPost({ request, env }: { request: Request; env: Env }): Promise<Response> {
   const supabaseUrl = env.SUPABASE_URL;
@@ -92,7 +104,7 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
     return errorResponse('Invalid JSON payload', 400);
   }
 
-  const prefix = body.prefix === 'posters' ? 'posters' : 'raw';
+  const prefix = resolvePrefix(body.prefix);
   const fileSize = typeof body.fileSize === 'number' ? body.fileSize : 0;
   const mimeType = (body.mimeType || '').toLowerCase().trim();
   const rawFileName = (body.fileName || '').toLowerCase().trim();
@@ -105,6 +117,20 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
     if (!ALLOWED_VIDEO_MIMES.includes(mimeType) && !ALLOWED_VIDEO_EXTS.includes(ext)) {
       return errorResponse('Unsupported video format. Only MP4, WebM, and MOV videos are allowed.', 400);
     }
+  } else if (prefix === 'captions') {
+    if (fileSize <= 0 || fileSize > MAX_CAPTIONS_SIZE) {
+      return errorResponse('Captions file size must be between 1 byte and 256KB', 400);
+    }
+    if (!ALLOWED_CAPTIONS_EXTS.includes(ext) || (mimeType !== '' && !ALLOWED_CAPTIONS_MIMES.includes(mimeType))) {
+      return errorResponse('Unsupported captions format. Only WebVTT (.vtt) files are allowed.', 400);
+    }
+  } else if (prefix === 'carousel') {
+    if (fileSize <= 0 || fileSize > MAX_CAROUSEL_IMAGE_SIZE) {
+      return errorResponse('Carousel image size must be between 1 byte and 2MB', 400);
+    }
+    if (!ALLOWED_IMAGE_MIMES.includes(mimeType) && !ALLOWED_IMAGE_EXTS.includes(ext)) {
+      return errorResponse('Unsupported image format. Only JPEG, PNG, and WebP images are allowed.', 400);
+    }
   } else {
     if (fileSize <= 0 || fileSize > MAX_POSTER_SIZE) {
       return errorResponse(`Poster image size must be between 1 byte and 5MB`, 400);
@@ -115,7 +141,8 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
   }
 
   // 5. Generate unique path scoped to allowed prefix
-  const finalExt = ext || (prefix === 'raw' ? 'mp4' : 'jpg');
+  const defaultExt = prefix === 'raw' ? 'mp4' : prefix === 'captions' ? 'vtt' : prefix === 'carousel' ? 'webp' : 'jpg';
+  const finalExt = ext || defaultExt;
   const uniqueSegment = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
   const objectPath = `${prefix}/${uniqueSegment}.${finalExt}`;
 

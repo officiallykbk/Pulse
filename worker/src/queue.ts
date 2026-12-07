@@ -11,6 +11,7 @@ export interface VideoRecord {
   video_url: string;
   raw_video_url?: string | null;
   uploader_id?: string | null;
+  media_type?: 'video' | 'carousel';
   status: string;
   attempt_count?: number;
   visibility?: 'public' | 'private' | 'age_restricted';
@@ -65,7 +66,7 @@ export class JobQueue {
         .limit(1)
         .maybeSingle();
 
-      if (!candidate) return null;
+      if (!candidate || (candidate as VideoRecord).media_type === 'carousel') return null;
 
       const { data: claimed, error: claimError } = await this.supabase
         .from('videos')
@@ -233,6 +234,8 @@ export class JobQueue {
       if (error) {
         console.warn(`[${this.config.workerId}] Feed score refresh skipped:`, error.message);
       }
+      await this.supabase.rpc('publish_due_scheduled_videos').then(() => {}, () => {});
+      await this.supabase.rpc('run_automated_content_triage', { p_limit: 50 }).then(() => {}, () => {});
     } catch (err) {
       console.warn(`[${this.config.workerId}] Feed score refresh error:`, err);
     }
