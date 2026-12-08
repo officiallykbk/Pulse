@@ -31,22 +31,6 @@ export function matchPagesRoute(pathname: string): MatchedPagesRoute | null {
     return { modulePath: STATIC_ROUTES[normalized], params: {} };
   }
 
-  const streamMatch = normalized.match(/^\/api\/media\/stream\/([^/]+)$/);
-  if (streamMatch) {
-    return {
-      modulePath: './functions/api/media/stream/[id].ts',
-      params: { id: decodeURIComponent(streamMatch[1]) },
-    };
-  }
-
-  const restrictedMatch = normalized.match(/^\/api\/media\/restricted\/([^/]+)$/);
-  if (restrictedMatch) {
-    return {
-      modulePath: './functions/api/media/restricted/[id].ts',
-      params: { id: decodeURIComponent(restrictedMatch[1]) },
-    };
-  }
-
   if (normalized.startsWith('/api/supabase/')) {
     const suffix = normalized.slice('/api/supabase/'.length);
     const segments = suffix ? suffix.split('/') : [];

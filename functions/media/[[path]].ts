@@ -3,7 +3,7 @@ interface Env {
 }
 
 const PUBLIC_BUCKETS = new Set(['videos', 'avatars']);
-const PUBLIC_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'webp', 'jpg', 'jpeg', 'png', 'm3u8', 'ts']);
+const PUBLIC_EXTENSIONS = new Set(['mp4', 'webm', 'mov', 'webp', 'jpg', 'jpeg', 'png', 'm3u8', 'ts', 'vtt']);
 const CACHE_SECONDS = 31_536_000;
 
 function normalizedSegments(rawPath: string | string[] | undefined): string[] | null {

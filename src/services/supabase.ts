@@ -14,6 +14,7 @@ async function callServerFeedSeam(args?: Record<string, unknown>, mode: 'for_you
   const limit = typeof args?.p_limit === 'number' ? args.p_limit : 10;
   const sessionId = typeof args?.p_session_id === 'string' ? args.p_session_id : null;
   const cursorCreatedAt = typeof args?.p_cursor_created_at === 'string' ? args.p_cursor_created_at : null;
+  const cursorId = typeof args?.p_cursor_id === 'string' ? args.p_cursor_id : null;
   const excludeIds = Array.isArray(args?.p_exclude_video_ids)
     ? (args.p_exclude_video_ids as string[])
     : [];
@@ -43,6 +44,7 @@ async function callServerFeedSeam(args?: Record<string, unknown>, mode: 'for_you
           url.searchParams.set('limit', String(limit));
           if (sessionId && mode === 'for_you') url.searchParams.set('session_id', sessionId);
           if (cursorCreatedAt && mode === 'following') url.searchParams.set('cursor', cursorCreatedAt);
+          if (cursorId && mode === 'following') url.searchParams.set('cursor_id', cursorId);
           return url.toString();
         })(),
         {
@@ -129,7 +131,7 @@ export const supabase = {
       'get_unread_notification_count',
       'mark_notifications_read',
     ];
-    const sharedRpcs = ['get_comment_reactions', 'search_public_creators'];
+    const sharedRpcs = ['get_comment_reactions', 'search_public_creators', 'search_public_videos'];
     const isSignedIn = Boolean(sessionService.getSnapshot().user);
 
     if (strictAccountRpcs.includes(fn) || (isSignedIn && sharedRpcs.includes(fn))) {

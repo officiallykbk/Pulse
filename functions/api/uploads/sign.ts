@@ -19,12 +19,27 @@ const MAX_CAPTIONS_SIZE = 256 * 1024; // 256KB WebVTT
 
 const ALLOWED_VIDEO_MIMES = ['video/mp4', 'video/webm', 'video/quicktime'];
 const ALLOWED_VIDEO_EXTS = ['mp4', 'webm', 'mov'];
+const VIDEO_MIME_EXT: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+};
 
 const ALLOWED_IMAGE_MIMES = ['image/jpeg', 'image/webp', 'image/png'];
 const ALLOWED_IMAGE_EXTS = ['jpg', 'jpeg', 'webp', 'png'];
+const IMAGE_MIME_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/webp': 'webp',
+  'image/png': 'png',
+};
 
 const ALLOWED_CAPTIONS_MIMES = ['text/vtt', 'text/plain', 'application/octet-stream'];
 const ALLOWED_CAPTIONS_EXTS = ['vtt'];
+const CAPTIONS_MIME_EXT: Record<string, string> = {
+  'text/vtt': 'vtt',
+  'text/plain': 'vtt',
+  'application/octet-stream': 'vtt',
+};
 
 type AllowedPrefix = 'raw' | 'posters' | 'carousel' | 'captions';
 
@@ -108,15 +123,22 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
   const fileSize = typeof body.fileSize === 'number' ? body.fileSize : 0;
   const mimeType = (body.mimeType || '').toLowerCase().trim();
   const rawFileName = (body.fileName || '').toLowerCase().trim();
-  const ext = rawFileName.split('.').pop() || '';
+  const ext = rawFileName.includes('.') ? rawFileName.split('.').pop() || '' : '';
+
+  let finalExt: string;
 
   if (prefix === 'raw') {
     if (fileSize <= 0 || fileSize > MAX_VIDEO_SIZE) {
       return errorResponse(`Video file size must be between 1 byte and 100MB`, 400);
     }
-    if (!ALLOWED_VIDEO_MIMES.includes(mimeType) && !ALLOWED_VIDEO_EXTS.includes(ext)) {
+    if (
+      (mimeType !== '' && !ALLOWED_VIDEO_MIMES.includes(mimeType)) ||
+      (ext !== '' && !ALLOWED_VIDEO_EXTS.includes(ext)) ||
+      (mimeType === '' && ext === '')
+    ) {
       return errorResponse('Unsupported video format. Only MP4, WebM, and MOV videos are allowed.', 400);
     }
+    finalExt = VIDEO_MIME_EXT[mimeType] || (ALLOWED_VIDEO_EXTS.includes(ext) ? ext : 'mp4');
   } else if (prefix === 'captions') {
     if (fileSize <= 0 || fileSize > MAX_CAPTIONS_SIZE) {
       return errorResponse('Captions file size must be between 1 byte and 256KB', 400);
@@ -124,25 +146,34 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
     if (!ALLOWED_CAPTIONS_EXTS.includes(ext) || (mimeType !== '' && !ALLOWED_CAPTIONS_MIMES.includes(mimeType))) {
       return errorResponse('Unsupported captions format. Only WebVTT (.vtt) files are allowed.', 400);
     }
+    finalExt = CAPTIONS_MIME_EXT[mimeType] || 'vtt';
   } else if (prefix === 'carousel') {
     if (fileSize <= 0 || fileSize > MAX_CAROUSEL_IMAGE_SIZE) {
       return errorResponse('Carousel image size must be between 1 byte and 2MB', 400);
     }
-    if (!ALLOWED_IMAGE_MIMES.includes(mimeType) && !ALLOWED_IMAGE_EXTS.includes(ext)) {
+    if (
+      (mimeType !== '' && !ALLOWED_IMAGE_MIMES.includes(mimeType)) ||
+      (ext !== '' && !ALLOWED_IMAGE_EXTS.includes(ext)) ||
+      (mimeType === '' && ext === '')
+    ) {
       return errorResponse('Unsupported image format. Only JPEG, PNG, and WebP images are allowed.', 400);
     }
+    finalExt = IMAGE_MIME_EXT[mimeType] || (ext === 'jpeg' ? 'jpg' : ALLOWED_IMAGE_EXTS.includes(ext) ? ext : 'webp');
   } else {
     if (fileSize <= 0 || fileSize > MAX_POSTER_SIZE) {
       return errorResponse(`Poster image size must be between 1 byte and 5MB`, 400);
     }
-    if (!ALLOWED_IMAGE_MIMES.includes(mimeType) && !ALLOWED_IMAGE_EXTS.includes(ext)) {
+    if (
+      (mimeType !== '' && !ALLOWED_IMAGE_MIMES.includes(mimeType)) ||
+      (ext !== '' && !ALLOWED_IMAGE_EXTS.includes(ext)) ||
+      (mimeType === '' && ext === '')
+    ) {
       return errorResponse('Unsupported image format. Only JPEG, PNG, and WebP images are allowed.', 400);
     }
+    finalExt = IMAGE_MIME_EXT[mimeType] || (ext === 'jpeg' ? 'jpg' : ALLOWED_IMAGE_EXTS.includes(ext) ? ext : 'jpg');
   }
 
-  // 5. Generate unique path scoped to allowed prefix
-  const defaultExt = prefix === 'raw' ? 'mp4' : prefix === 'captions' ? 'vtt' : prefix === 'carousel' ? 'webp' : 'jpg';
-  const finalExt = ext || defaultExt;
+  // 5. Generate unique path scoped to allowed prefix using allowlist-derived extension only
   const uniqueSegment = `${Date.now()}_${crypto.randomUUID().slice(0, 8)}`;
   const objectPath = `${prefix}/${uniqueSegment}.${finalExt}`;
 
@@ -161,18 +192,16 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
     });
 
     if (!signRes.ok) {
-      // Fallback
-      const publicUrl = `${supabaseUrl}/storage/v1/object/public/videos/${objectPath}`;
-      safeLog('upload:sign', `Storage sign URL fallback used for user ${session.user.id}`);
-      return jsonResponse({
-        uploadUrl: `${supabaseUrl}/storage/v1/object/videos/${objectPath}`,
-        path: objectPath,
-        publicUrl,
-      });
+      safeError('upload:sign', 'Storage refused signed upload URL request', { status: signRes.status });
+      return errorResponse('Could not generate upload URL. Please try again.', 502, {}, session.newCookies);
     }
 
     const signData = await signRes.json() as { url?: string };
     const relativeUrl = signData.url || '';
+    if (!relativeUrl) {
+      safeError('upload:sign', 'Storage returned empty signed upload URL');
+      return errorResponse('Could not generate upload URL. Please try again.', 502, {}, session.newCookies);
+    }
     const uploadUrl = relativeUrl.startsWith('http')
       ? relativeUrl
       : `${supabaseUrl}/storage/v1${relativeUrl}`;

@@ -208,14 +208,23 @@ export async function getPendingReviewVideos(): Promise<PendingVideo[]> {
 
 /**
  * Approve a pending video for publication.
- * Sets status='published' and is_active=true.
+ * Sets status='published' and activates it unless private or future-scheduled.
  */
-export async function approveVideo(videoId: string, adminId: string): Promise<void> {
+export async function approveVideo(
+  videoId: string,
+  adminId: string,
+  options?: { publishAt?: string | null; visibility?: string | null }
+): Promise<void> {
+  const isScheduledFuture = Boolean(
+    options?.publishAt && Date.parse(options.publishAt) > Date.now()
+  );
+  const shouldActivate = options?.visibility !== 'private' && !isScheduledFuture;
+
   const { error } = await supabase
     .from('videos')
     .update({
       status: 'published',
-      is_active: true,
+      is_active: shouldActivate,
       rejection_reason: null,
       reviewed_by: adminId,
       reviewed_at: new Date().toISOString(),
@@ -304,23 +313,52 @@ export async function deleteVideoAsAdmin(videoId: string, soft = true): Promise<
 }
 
 /**
- * Bulk approve multiple videos at once.
+ * Bulk approve multiple videos at once while keeping private/future-scheduled posts inactive.
  */
-export async function bulkApproveVideos(videoIds: string[], adminId: string): Promise<void> {
+export async function bulkApproveVideos(
+  videoIds: string[],
+  adminId: string,
+  options?: { scheduledIds?: Set<string>; privateIds?: Set<string> }
+): Promise<void> {
   if (videoIds.length === 0) return;
-  const { error } = await supabase
-    .from('videos')
-    .update({
-      status: 'published',
-      is_active: true,
-      rejection_reason: null,
-      reviewed_by: adminId,
-      reviewed_at: new Date().toISOString(),
-    })
-    .in('id', videoIds);
+  const deferredIds = videoIds.filter(
+    (id) => options?.scheduledIds?.has(id) || options?.privateIds?.has(id)
+  );
+  const immediateIds = videoIds.filter((id) => !deferredIds.includes(id));
+  const reviewedAt = new Date().toISOString();
 
-  if (error) {
-    throw new Error(`Bulk approve failed: ${error.message}`);
+  if (immediateIds.length > 0) {
+    const { error } = await supabase
+      .from('videos')
+      .update({
+        status: 'published',
+        is_active: true,
+        rejection_reason: null,
+        reviewed_by: adminId,
+        reviewed_at: reviewedAt,
+      })
+      .in('id', immediateIds);
+
+    if (error) {
+      throw new Error(`Bulk approve failed: ${error.message}`);
+    }
+  }
+
+  if (deferredIds.length > 0) {
+    const { error } = await supabase
+      .from('videos')
+      .update({
+        status: 'published',
+        is_active: false,
+        rejection_reason: null,
+        reviewed_by: adminId,
+        reviewed_at: reviewedAt,
+      })
+      .in('id', deferredIds);
+
+    if (error) {
+      throw new Error(`Bulk approve failed: ${error.message}`);
+    }
   }
 }
 
@@ -587,4 +625,26 @@ export async function processCreatorPayoutRequest(
   }
 
   return data as CreatorPayoutRequest;
+}
+
+/**
+ * Trigger automated post-publish content triage across untriaged live posts.
+ */
+export async function runAutomatedContentTriage(
+  limit = 50
+): Promise<{ scanned: number; auto_approved: number; flagged: number }> {
+  const { data, error } = await supabase.rpc('run_automated_content_triage', {
+    p_limit: limit,
+  });
+
+  if (error) {
+    throw new Error(error.message || 'Automated triage failed');
+  }
+
+  const res = (data ?? {}) as { scanned?: number; auto_approved?: number; flagged?: number };
+  return {
+    scanned: Number(res.scanned ?? 0),
+    auto_approved: Number(res.auto_approved ?? 0),
+    flagged: Number(res.flagged ?? 0),
+  };
 }

@@ -45,6 +45,30 @@ export async function unblockUser(blockedId: string): Promise<void> {
   }
 }
 
+export async function getBlockedUserIds(): Promise<Set<string>> {
+  try {
+    const uid = await getCurrentUserId();
+    if (!uid) return new Set();
+
+    const query = supabase.from?.('user_blocks');
+    if (!query || typeof query.select !== 'function') return new Set();
+
+    const { data: rows, error } = await query
+      .select('blocked_id')
+      .eq('blocker_id', uid)
+      .limit(500);
+
+    if (error || !Array.isArray(rows)) return new Set();
+    return new Set(
+      rows
+        .map((r: { blocked_id?: unknown }) => r.blocked_id)
+        .filter((id): id is string => typeof id === 'string' && id.length > 0)
+    );
+  } catch {
+    return new Set();
+  }
+}
+
 export async function getBlockedAccounts(): Promise<BlockedAccount[]> {
   const uid = await getCurrentUserId();
   if (!uid) return [];

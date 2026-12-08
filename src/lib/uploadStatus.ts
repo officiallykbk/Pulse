@@ -26,6 +26,6 @@ export function uploadStatus(video: Video): string {
     default:
       if (video.visibility === 'private') return 'Private';
       if (!video.is_active) return 'Not published';
-      return video.visibility === 'age_restricted' ? 'Published · 18+' : 'Published';
+      return 'Published';
   }
 }

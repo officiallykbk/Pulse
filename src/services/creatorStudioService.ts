@@ -15,6 +15,7 @@ export interface CreatorStudioSummary {
   shares: number;
   comments: number;
   tips_net_pesewas: number;
+  tips_net_usd_cents?: number;
   tips_count: number;
   small_creator_boost_active: boolean;
 }
@@ -100,6 +101,7 @@ export async function getCreatorStudioOverview(days = 30): Promise<CreatorStudio
       shares: Number(payload.summary?.shares ?? 0),
       comments: Number(payload.summary?.comments ?? 0),
       tips_net_pesewas: Number(payload.summary?.tips_net_pesewas ?? 0),
+      tips_net_usd_cents: Number(payload.summary?.tips_net_usd_cents ?? 0),
       tips_count: Number(payload.summary?.tips_count ?? 0),
       small_creator_boost_active: Boolean(payload.summary?.small_creator_boost_active),
     },

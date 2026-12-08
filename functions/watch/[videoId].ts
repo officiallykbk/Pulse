@@ -57,6 +57,7 @@ export async function onRequestGet({ request, env, params }: PagesContext): Prom
   endpoint.searchParams.set('is_active', 'eq.true');
   endpoint.searchParams.set('status', 'in.(published,ready)');
   endpoint.searchParams.set('visibility', 'eq.public');
+  endpoint.searchParams.set('or', `(publish_at.is.null,publish_at.lte.${new Date().toISOString()})`);
   endpoint.searchParams.set('limit', '1');
 
   let videos: PublicVideo[];

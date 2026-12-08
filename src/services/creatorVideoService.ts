@@ -31,9 +31,9 @@ export function extractStoragePath(raw: string | null | undefined, bucket = 'vid
 }
 
 /**
- * Changes visibility of a creator's own video ('public', 'age_restricted', or 'private').
+ * Changes visibility of a creator's own video ('public' or 'private').
  * Setting to 'private' sets is_active: false so it is immediately hidden from public feeds and searches.
- * Setting to 'public' or 'age_restricted' sets is_active: true to restore public discoverability.
+ * Setting to 'public' sets is_active: true to restore public discoverability.
  */
 export async function setVideoVisibility(
   videoId: string,

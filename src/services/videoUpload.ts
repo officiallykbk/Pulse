@@ -33,6 +33,13 @@ export const ALLOWED_IMAGE_TYPES = [
 export const ALLOWED_IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp'];
 
 export function validateVideoFile(file: File): { valid: boolean; error: string | null } {
+  if (file.size <= 0) {
+    return {
+      valid: false,
+      error: 'Selected video file is empty (0 bytes). Please choose a valid video.',
+    };
+  }
+
   if (file.size > MAX_VIDEO_FILE_SIZE_BYTES) {
     const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
     return {
@@ -58,6 +65,13 @@ export function validateVideoFile(file: File): { valid: boolean; error: string |
 }
 
 export function validateImageFile(file: File | Blob): { valid: boolean; error: string | null } {
+  if (file.size <= 0) {
+    return {
+      valid: false,
+      error: 'Selected image file is empty (0 bytes). Please choose a valid image.',
+    };
+  }
+
   if (file.size > MAX_POSTER_FILE_SIZE_BYTES) {
     const sizeMb = (file.size / (1024 * 1024)).toFixed(1);
     return {

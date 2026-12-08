@@ -4,6 +4,7 @@ import { validateImageFile } from '@/services/videoUpload';
 import type { CarouselSlide } from '@/types';
 
 export const MAX_CAROUSEL_SLIDES = 10;
+export const MAX_CAROUSEL_BYTES = 2 * 1024 * 1024; // 2MB hard ceiling matching /api/uploads/sign
 export const MAX_CAPTIONS_BYTES = 256 * 1024; // 256KB
 
 /**
@@ -94,7 +95,23 @@ export async function uploadCarouselSlide(
     throw new Error(check.error || 'Invalid image file');
   }
 
-  const { blob, width, height } = await compressImageToWebp(file);
+  let { blob, width, height } = await compressImageToWebp(file);
+  if (blob.size > MAX_CAROUSEL_BYTES) {
+    const secondPass = await compressImageToWebp(file, 900, 0.65);
+    if (secondPass.blob.size < blob.size) {
+      ({ blob, width, height } = secondPass);
+    }
+  }
+  if (blob.size > MAX_CAROUSEL_BYTES) {
+    const thirdPass = await compressImageToWebp(file, 720, 0.5);
+    if (thirdPass.blob.size < blob.size) {
+      ({ blob, width, height } = thirdPass);
+    }
+  }
+  if (blob.size > MAX_CAROUSEL_BYTES) {
+    throw new Error('Photo is still over 2MB after compression. Please choose a smaller image.');
+  }
+
   const mimeType = blob.type || 'image/webp';
   const ext = mimeType === 'image/png' ? 'png' : mimeType === 'image/jpeg' ? 'jpg' : 'webp';
 
@@ -131,13 +148,20 @@ export async function uploadCarouselSlide(
         if (putRes.ok) {
           return { url: data.publicUrl, width, height };
         }
+        throw new Error(`Slide upload failed (${putRes.status})`);
       }
+    } else if (signRes.status >= 400 && signRes.status < 500 && signRes.status !== 404) {
+      const errBody = (await signRes.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error || `Slide upload rejected (${signRes.status})`);
     }
   } catch (err) {
     if (signal?.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
       throw err;
     }
-    // Fall back to direct storage upload in test environments
+    if (err instanceof Error && (err.message.includes('rejected') || err.message.includes('Slide upload failed'))) {
+      throw err;
+    }
+    // Fall back to direct storage upload in unhosted / test environments
   }
 
   const filePath = `carousel/slide_${Date.now()}_${index}_${Math.random().toString(36).slice(2, 7)}.${ext}`;

@@ -2,6 +2,7 @@ import type { VideoVisibility } from '@/types';
 
 export interface UploadDraft {
   id: string;
+  ownerId?: string | null;
   title: string;
   description: string;
   visibility: VideoVisibility;
@@ -51,13 +52,40 @@ function readFallbackDrafts(): UploadDraft[] {
 
 function writeFallbackDrafts(drafts: UploadDraft[]): void {
   try {
-    localStorage.setItem(FALLBACK_KEY, JSON.stringify(drafts.slice(0, MAX_DRAFTS)));
+    localStorage.setItem(FALLBACK_KEY, JSON.stringify(drafts));
   } catch {
     // Ignore storage quota errors
   }
 }
 
-export async function listUploadDrafts(): Promise<UploadDraft[]> {
+function matchesOwner(draft: UploadDraft, userId?: string | null): boolean {
+  const normalizedOwner = draft.ownerId ?? null;
+  if (!userId) return normalizedOwner === null;
+  return normalizedOwner === userId;
+}
+
+function sortNewestFirst(rows: UploadDraft[]): UploadDraft[] {
+  return [...rows].sort(
+    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+  );
+}
+
+function pruneDraftsForOwner(allDrafts: UploadDraft[], ownerId: string | null): {
+  kept: UploadDraft[];
+  removedIds: string[];
+} {
+  const ownerDrafts = sortNewestFirst(
+    allDrafts.filter((d) => (d.ownerId ?? null) === ownerId)
+  );
+  const removedIds = ownerDrafts.slice(MAX_DRAFTS).map((d) => d.id);
+  const removedSet = new Set(removedIds);
+  return {
+    kept: allDrafts.filter((d) => !removedSet.has(d.id)),
+    removedIds,
+  };
+}
+
+export async function listUploadDrafts(userId?: string | null): Promise<UploadDraft[]> {
   if (canUseIndexedDb()) {
     try {
       const db = await openDraftsDb();
@@ -68,21 +96,22 @@ export async function listUploadDrafts(): Promise<UploadDraft[]> {
         req.onerror = () => reject(req.error);
       });
       db.close();
-      return rows.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+      return sortNewestFirst(rows.filter((d) => matchesOwner(d, userId)));
     } catch {
       // Fall back to localStorage below
     }
   }
-  return readFallbackDrafts().sort(
-    (a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-  );
+  return sortNewestFirst(readFallbackDrafts().filter((d) => matchesOwner(d, userId)));
 }
 
 export async function saveUploadDraft(
-  draft: Omit<UploadDraft, 'id' | 'updatedAt'> & { id?: string }
+  draft: Omit<UploadDraft, 'id' | 'updatedAt'> & { id?: string },
+  userId?: string | null
 ): Promise<UploadDraft> {
+  const normalizedOwner = userId ?? draft.ownerId ?? null;
   const record: UploadDraft = {
     ...draft,
+    ownerId: normalizedOwner,
     id: draft.id || crypto.randomUUID(),
     updatedAt: new Date().toISOString(),
   };
@@ -92,7 +121,16 @@ export async function saveUploadDraft(
       const db = await openDraftsDb();
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).put(record);
+        const store = tx.objectStore(STORE_NAME);
+        store.put(record);
+        const getAllReq = store.getAll();
+        getAllReq.onsuccess = () => {
+          const allRows = (getAllReq.result ?? []) as UploadDraft[];
+          const { removedIds } = pruneDraftsForOwner(allRows, normalizedOwner);
+          for (const oldId of removedIds) {
+            store.delete(oldId);
+          }
+        };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
@@ -104,17 +142,25 @@ export async function saveUploadDraft(
   }
 
   const existing = readFallbackDrafts().filter((item) => item.id !== record.id);
-  writeFallbackDrafts([record, ...existing]);
+  const { kept } = pruneDraftsForOwner([record, ...existing], normalizedOwner);
+  writeFallbackDrafts(sortNewestFirst(kept));
   return record;
 }
 
-export async function deleteUploadDraft(draftId: string): Promise<void> {
+export async function deleteUploadDraft(draftId: string, userId?: string | null): Promise<void> {
   if (canUseIndexedDb()) {
     try {
       const db = await openDraftsDb();
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite');
-        tx.objectStore(STORE_NAME).delete(draftId);
+        const store = tx.objectStore(STORE_NAME);
+        const getReq = store.get(draftId);
+        getReq.onsuccess = () => {
+          const existing = getReq.result as UploadDraft | undefined;
+          if (!existing || matchesOwner(existing, userId)) {
+            store.delete(draftId);
+          }
+        };
         tx.oncomplete = () => resolve();
         tx.onerror = () => reject(tx.error);
       });
@@ -125,6 +171,8 @@ export async function deleteUploadDraft(draftId: string): Promise<void> {
     }
   }
 
-  const remaining = readFallbackDrafts().filter((item) => item.id !== draftId);
+  const remaining = readFallbackDrafts().filter(
+    (item) => item.id !== draftId || !matchesOwner(item, userId)
+  );
   writeFallbackDrafts(remaining);
 }

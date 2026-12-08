@@ -19,8 +19,32 @@ export function isWhatsAppShareEnabled(): boolean {
   return envVal !== 'false' && envVal !== '0';
 }
 
-/** Wave 5: 2G/3G Photo Carousels ("Swipe Mode") in feed and upload (enabled by default; set VITE_PHOTO_CAROUSELS=false to disable). */
+/** Wave 5: 2G/3G Photo Carousels ("Swipe Mode") in feed and upload (benched by default; set VITE_PHOTO_CAROUSELS=true to enable). */
 export function isPhotoCarouselsEnabled(): boolean {
   const envVal = import.meta.env.VITE_PHOTO_CAROUSELS;
-  return envVal !== 'false' && envVal !== '0';
+  return envVal === 'true' || envVal === '1';
+}
+
+/** Monetization (Tips, Pro Upgrade, Creator Payouts) — benched by default; set VITE_MONETIZATION_ENABLED=true to enable. */
+export function isMonetizationEnabled(): boolean {
+  const envVal = import.meta.env.VITE_MONETIZATION_ENABLED;
+  return envVal === 'true' || envVal === '1';
+}
+
+/** Scheduled Publishing (`publish_at` picker) — benched by default; set VITE_SCHEDULED_PUBLISH=true to enable. */
+export function isScheduledPublishEnabled(): boolean {
+  const envVal = import.meta.env.VITE_SCHEDULED_PUBLISH;
+  return envVal === 'true' || envVal === '1';
+}
+
+/** Automated Post-Publish Triage button in Admin Console — benched by default; set VITE_AUTO_TRIAGE=true to enable. */
+export function isAutoTriageEnabled(): boolean {
+  const envVal = import.meta.env.VITE_AUTO_TRIAGE;
+  return envVal === 'true' || envVal === '1';
+}
+
+/** Verified Creator Badges & admin toggle — benched by default; set VITE_VERIFIED_BADGES=true to enable. */
+export function isVerifiedBadgesEnabled(): boolean {
+  const envVal = import.meta.env.VITE_VERIFIED_BADGES;
+  return envVal === 'true' || envVal === '1';
 }

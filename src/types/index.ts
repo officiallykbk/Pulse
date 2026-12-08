@@ -11,7 +11,7 @@ export type VideoStatus =
   | 'failed'
   | 'rejected';
 
-export type VideoVisibility = 'public' | 'private' | 'age_restricted';
+export type VideoVisibility = 'public' | 'private';
 export type MediaType = 'video' | 'carousel';
 
 export interface CarouselSlide {
