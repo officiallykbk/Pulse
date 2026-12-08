@@ -132,7 +132,7 @@ export function getAbrLadder(isPortrait: boolean): LadderVariant[] {
 /**
  * Builds standard HLS VOD Master Playlist (#EXT-X-STREAM-INF)
  */
-export function buildMasterPlaylist(variants: LadderVariant[]): string {
+export function buildMasterPlaylist(variants: LadderVariant[], hasAudio = true): string {
   const lines: string[] = [
     '#EXTM3U',
     '#EXT-X-VERSION:4',
@@ -141,9 +141,8 @@ export function buildMasterPlaylist(variants: LadderVariant[]): string {
   ];
 
   for (const variant of variants) {
-    const codecs = variant.h264Profile === 'baseline'
-      ? 'avc1.42c01e,mp4a.40.2'
-      : 'avc1.4d401f,mp4a.40.2';
+    const videoCodec = variant.h264Profile === 'baseline' ? 'avc1.42c01e' : 'avc1.4d401f';
+    const codecs = hasAudio ? `${videoCodec},mp4a.40.2` : videoCodec;
 
     lines.push(
       `#EXT-X-STREAM-INF:BANDWIDTH=${variant.bandwidth},RESOLUTION=${variant.width}x${variant.height},CODECS="${codecs}",NAME="${variant.name}"`

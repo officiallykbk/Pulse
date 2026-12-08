@@ -15,6 +15,7 @@ export interface WorkerConfig {
   ffmpegPath: string;
   ffprobePath: string;
   tempDir: string;
+  enableAutoTriage?: boolean;
 }
 
 export function loadConfig(): WorkerConfig {
@@ -36,5 +37,6 @@ export function loadConfig(): WorkerConfig {
     ffmpegPath: process.env.FFMPEG_PATH || 'ffmpeg',
     ffprobePath: process.env.FFPROBE_PATH || 'ffprobe',
     tempDir: process.env.TEMP_DIR || path.join(os.tmpdir(), 'pulse_worker'),
+    enableAutoTriage: process.env.ENABLE_AUTO_TRIAGE === 'true' || process.env.ENABLE_AUTO_TRIAGE === '1',
   };
 }

@@ -36,6 +36,10 @@ export class StorageService {
       }
       const fileStream = createWriteStream(destinationPath);
       await pipeline(response.body, fileStream);
+      const stat = await fs.stat(destinationPath);
+      if (stat.size <= 0) {
+        throw new Error(`Downloaded raw video from ${sourceUrlOrPath} is empty (0 bytes)`);
+      }
       return;
     }
 
@@ -46,25 +50,27 @@ export class StorageService {
     }
 
     const buffer = Buffer.from(await data.arrayBuffer());
+    if (buffer.length <= 0) {
+      throw new Error(`Downloaded raw video from Supabase storage (${sourceUrlOrPath}) is empty (0 bytes)`);
+    }
     await fs.writeFile(destinationPath, buffer);
   }
 
   /**
    * Uploads all transcoded artifacts (master playlist, variant playlists, segments, poster)
-   * to Supabase Storage. For age_restricted videos, uploads under `restricted/<videoId>/`
-   * and returns canonical object paths rather than public or CDN URLs.
+   * to Supabase Storage.
    */
   async uploadTranscodedAssets(
     videoId: string,
     outputDir: string,
-    visibility?: 'public' | 'private' | 'age_restricted'
+    visibility?: 'public' | 'private'
   ): Promise<StorageUrls> {
-    const isRestricted = visibility === 'age_restricted';
+    const isPrivate = visibility === 'private';
     const files = await this.collectFilesRecursively(outputDir);
 
     for (const file of files) {
       const relativePath = path.relative(outputDir, file).replace(/\\/g, '/');
-      const storageKey = isRestricted
+      const storageKey = isPrivate
         ? `restricted/${videoId}/${relativePath}`
         : `transcoded/${videoId}/${relativePath}`;
       const contentType = this.getContentType(file);
@@ -83,11 +89,11 @@ export class StorageService {
       }
     }
 
-    const masterKey = isRestricted ? `restricted/${videoId}/master.m3u8` : `transcoded/${videoId}/master.m3u8`;
-    const posterKey = isRestricted ? `restricted/${videoId}/poster.webp` : `transcoded/${videoId}/poster.webp`;
+    const masterKey = isPrivate ? `restricted/${videoId}/master.m3u8` : `transcoded/${videoId}/master.m3u8`;
+    const posterKey = isPrivate ? `restricted/${videoId}/poster.webp` : `transcoded/${videoId}/poster.webp`;
 
-    if (isRestricted) {
-      // Store canonical object paths in existing URL text fields for restricted records; do not persist expiring signed URLs
+    if (isPrivate) {
+      // Store canonical non-public object paths for private records; do not expose public or CDN URLs
       return {
         masterM3u8Url: masterKey,
         posterUrl: posterKey,

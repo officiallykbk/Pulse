@@ -47,5 +47,10 @@ describe('ABR Ladder & Playlist Generator', () => {
       expect(playlist).toContain(`NAME="${v.name}"`);
       expect(playlist).toContain(`${v.name}/index.m3u8`);
     }
+    expect(playlist).toContain('mp4a.40.2');
+
+    const silentPlaylist = buildMasterPlaylist(ladder, false);
+    expect(silentPlaylist).not.toContain('mp4a.40.2');
+    expect(silentPlaylist).toContain('CODECS="avc1.42c01e"');
   });
 });

@@ -10,11 +10,13 @@ export interface VideoRecord {
   title: string;
   video_url: string;
   raw_video_url?: string | null;
+  thumbnail_url?: string | null;
   uploader_id?: string | null;
   media_type?: 'video' | 'carousel';
+  publish_at?: string | null;
   status: string;
   attempt_count?: number;
-  visibility?: 'public' | 'private' | 'age_restricted';
+  visibility?: 'public' | 'private';
 }
 
 export class JobQueue {
@@ -22,6 +24,7 @@ export class JobQueue {
   private transcoder: Transcoder;
   private storage: StorageService;
   private activeJobs = new Set<string>();
+  private ticking = false;
   private lastScoreRefreshAt = 0;
   private readonly scoreRefreshIntervalMs = 5 * 60 * 1000; // 5 minutes
 
@@ -56,12 +59,13 @@ export class JobQueue {
       // Fall through to atomic fallback query below
     }
 
-    // 2. Atomic fallback: select one candidate, then update with strict status check & select()
+    // 2. Atomic fallback: select one candidate video (never carousels), then update with strict status check & select()
     try {
       const { data: candidate } = await this.supabase
         .from('videos')
-        .select('id, title, video_url, raw_video_url, uploader_id, status, attempt_count, visibility')
+        .select('id, title, video_url, raw_video_url, thumbnail_url, uploader_id, media_type, publish_at, status, attempt_count, visibility')
         .eq('status', 'uploaded')
+        .neq('media_type', 'carousel')
         .order('created_at', { ascending: true })
         .limit(1)
         .maybeSingle();
@@ -79,7 +83,7 @@ export class JobQueue {
         })
         .eq('id', candidate.id)
         .eq('status', 'uploaded')
-        .select('id, title, video_url, raw_video_url, uploader_id, status, visibility');
+        .select('id, title, video_url, raw_video_url, thumbnail_url, uploader_id, media_type, publish_at, status, visibility');
 
       if (claimError || !claimed || claimed.length === 0) {
         // Lost race to another worker
@@ -139,7 +143,11 @@ export class JobQueue {
       const finalMasterUrl = urls.cdnMasterM3u8Url || urls.masterM3u8Url;
       const finalPosterUrl = urls.cdnPosterUrl || urls.posterUrl;
       const resolutionNames = transcodeResult.variants.map((v) => v.name);
-      const shouldActivate = job.visibility !== 'private';
+      const isScheduledFuture = Boolean(
+        job.publish_at && new Date(job.publish_at).getTime() > Date.now()
+      );
+      const shouldActivate = job.visibility !== 'private' && !isScheduledFuture;
+      const hasCustomThumbnail = Boolean(job.thumbnail_url && job.thumbnail_url.trim().length > 0);
 
       // Privacy Gate: generate watermarked 360p share.mp4 ONLY for non-private videos
       let shareMp4Url: string | null = null;
@@ -159,7 +167,8 @@ export class JobQueue {
             sourceFilePath,
             shareMp4Path,
             transcodeResult.dimensions.isPortrait,
-            creatorHandle
+            creatorHandle,
+            transcodeResult.hasAudio ?? true
           );
           shareMp4Url = await this.storage.uploadShareMp4(videoId, shareMp4Path);
         } catch (shareErr) {
@@ -172,7 +181,7 @@ export class JobQueue {
 
       console.log(`[${this.config.workerId}] Transcoding succeeded! Final master URL: ${finalMasterUrl}`);
 
-      // 4. Publish transcoded video immediately (open-season auto-publish; reviewed_at stays null for async review)
+      // 4. Update transcoded metadata cleanly, guarded by locked_by so a stale worker cannot clobber a reclaimed job
       const { error: updateError } = await this.supabase
         .from('videos')
         .update({
@@ -181,7 +190,7 @@ export class JobQueue {
           video_url: finalMasterUrl,
           hls_master_url: finalMasterUrl,
           share_mp4_url: shareMp4Url,
-          thumbnail_url: finalPosterUrl,
+          ...(!hasCustomThumbnail ? { thumbnail_url: finalPosterUrl } : {}),
           duration_seconds: transcodeResult.duration,
           resolutions: resolutionNames,
           aspect_ratio: transcodeResult.dimensions.aspectRatio,
@@ -190,7 +199,8 @@ export class JobQueue {
           locked_at: null,
           heartbeat_at: null,
         })
-        .eq('id', videoId);
+        .eq('id', videoId)
+        .eq('locked_by', this.config.workerId);
 
       if (updateError) {
         throw new Error(`Failed to update video record to 'published': ${updateError.message}`);
@@ -202,16 +212,24 @@ export class JobQueue {
       console.error(`[${this.config.workerId}] Transcoding failed for ${videoId}:`, errMsg);
 
       const wasAlreadyPublished = job.status === 'published';
-      await this.supabase
-        .from('videos')
-        .update({
-          status: wasAlreadyPublished ? 'published' : 'failed',
-          error_message: errMsg.slice(0, 500),
-          locked_by: null,
-          locked_at: null,
-          heartbeat_at: null,
-        })
-        .eq('id', videoId);
+      try {
+        const { error: failError } = await this.supabase
+          .from('videos')
+          .update({
+            status: wasAlreadyPublished ? 'published' : 'failed',
+            error_message: errMsg.slice(0, 500),
+            locked_by: null,
+            locked_at: null,
+            heartbeat_at: null,
+          })
+          .eq('id', videoId)
+          .eq('locked_by', this.config.workerId);
+        if (failError) {
+          console.error(`[${this.config.workerId}] Failed to record failure status for ${videoId}:`, failError.message);
+        }
+      } catch (failErr) {
+        console.error(`[${this.config.workerId}] Exception recording failure status for ${videoId}:`, failErr);
+      }
     } finally {
       clearInterval(heartbeatTimer);
       // Clean up temporary working directory
@@ -235,33 +253,53 @@ export class JobQueue {
         console.warn(`[${this.config.workerId}] Feed score refresh skipped:`, error.message);
       }
       await this.supabase.rpc('publish_due_scheduled_videos').then(() => {}, () => {});
-      await this.supabase.rpc('run_automated_content_triage', { p_limit: 50 }).then(() => {}, () => {});
+      if (this.config.enableAutoTriage) {
+        await this.supabase.rpc('run_automated_content_triage', { p_limit: 50 }).then(() => {}, () => {});
+      }
     } catch (err) {
       console.warn(`[${this.config.workerId}] Feed score refresh error:`, err);
     }
   }
 
   /**
-   * Main poll loop tick supporting bounded worker concurrency
+   * Aborts running ffmpeg processes so active jobs clean up temp directories and release DB locks.
+   */
+  async shutdown(waitMs = 3000): Promise<void> {
+    this.transcoder.abortAll();
+    const deadline = Date.now() + waitMs;
+    while (this.activeJobs.size > 0 && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+
+  /**
+   * Main poll loop tick supporting bounded worker concurrency with re-entrancy protection
    */
   async tick(): Promise<void> {
-    void this.refreshFeedScoresIfDue();
+    if (this.ticking) return;
+    this.ticking = true;
+    try {
+      void this.refreshFeedScoresIfDue();
 
-    const availableSlots = this.config.concurrency - this.activeJobs.size;
-    if (availableSlots <= 0) return;
+      const availableSlots = this.config.concurrency - this.activeJobs.size;
+      if (availableSlots <= 0) return;
 
-    for (let i = 0; i < availableSlots; i++) {
-      const job = await this.claimNextJob();
-      if (!job) break;
+      for (let i = 0; i < availableSlots; i++) {
+        const job = await this.claimNextJob();
+        if (!job) break;
+        if (this.activeJobs.has(job.id)) continue;
 
-      this.activeJobs.add(job.id);
-      this.processJob(job)
-        .catch((err) => {
-          console.error(`[${this.config.workerId}] Unhandled job error for ${job.id}:`, err);
-        })
-        .finally(() => {
-          this.activeJobs.delete(job.id);
-        });
+        this.activeJobs.add(job.id);
+        this.processJob(job)
+          .catch((err) => {
+            console.error(`[${this.config.workerId}] Unhandled job error for ${job.id}:`, err);
+          })
+          .finally(() => {
+            this.activeJobs.delete(job.id);
+          });
+      }
+    } finally {
+      this.ticking = false;
     }
   }
 }

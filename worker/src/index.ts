@@ -2,6 +2,7 @@ import { loadConfig } from './config.js';
 import { JobQueue } from './queue.js';
 import { execSync } from 'node:child_process';
 import fs from 'node:fs/promises';
+import path from 'node:path';
 
 async function verifyTools(ffmpegPath: string, ffprobePath: string): Promise<void> {
   try {
@@ -27,8 +28,18 @@ async function main() {
   console.log(`Poll Interval:    ${config.pollIntervalMs} ms`);
   console.log(`Temp Directory:   ${config.tempDir}`);
 
-  // Ensure temp directory exists
+  // Ensure temp directory exists and sweep any orphaned temp dirs from a previous crash
   await fs.mkdir(config.tempDir, { recursive: true });
+  try {
+    const staleEntries = await fs.readdir(config.tempDir, { withFileTypes: true });
+    await Promise.all(
+      staleEntries
+        .filter((e) => e.isDirectory())
+        .map((e) => fs.rm(path.join(config.tempDir, e.name), { recursive: true, force: true }).catch(() => {}))
+    );
+  } catch {
+    // Non-critical startup sweep
+  }
 
   // Verify FFmpeg installed
   try {
@@ -53,6 +64,7 @@ async function main() {
     console.log(`\nReceived ${signal}. Shutting down worker gracefully...`);
     isRunning = false;
     clearInterval(intervalId);
+    await queue.shutdown();
     console.log('Worker stopped cleanly.');
     process.exit(0);
   };

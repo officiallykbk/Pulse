@@ -119,7 +119,7 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
       expect(uploadResult.cdnMasterM3u8Url).toBeUndefined();
     });
 
-    it('stores canonical object paths and bypasses CDN when visibility is age_restricted', async () => {
+    it('stores canonical object paths and bypasses CDN when visibility is private', async () => {
       const storageMock = {
         upload: vi.fn().mockResolvedValue({ error: null }),
         getPublicUrl: vi.fn(),
@@ -133,18 +133,40 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
         config.cdnBaseUrl
       );
 
-      const uploadResult = await service.uploadTranscodedAssets('vid-restricted-99', tempTestDir, 'age_restricted');
+      const uploadResult = await service.uploadTranscodedAssets('vid-private-99', tempTestDir, 'private');
       expect(storageMock.upload).toHaveBeenCalledWith(
-        'restricted/vid-restricted-99/master.m3u8',
+        'restricted/vid-private-99/master.m3u8',
         expect.any(Buffer),
         expect.anything()
       );
       // Canonical object paths returned; no CDN URLs generated
-      expect(uploadResult.masterM3u8Url).toBe('restricted/vid-restricted-99/master.m3u8');
-      expect(uploadResult.posterUrl).toBe('restricted/vid-restricted-99/poster.webp');
+      expect(uploadResult.masterM3u8Url).toBe('restricted/vid-private-99/master.m3u8');
+      expect(uploadResult.posterUrl).toBe('restricted/vid-private-99/poster.webp');
       expect(uploadResult.cdnMasterM3u8Url).toBeUndefined();
       expect(uploadResult.cdnPosterUrl).toBeUndefined();
       expect(storageMock.getPublicUrl).not.toHaveBeenCalled();
+    });
+
+    it('rejects 0-byte raw video downloads before transcoding', async () => {
+      const storageMock = {
+        download: vi.fn().mockResolvedValue({
+          data: {
+            arrayBuffer: async () => new ArrayBuffer(0),
+          },
+          error: null,
+        }),
+      };
+      mockSupabase.storage.from.mockReturnValue(storageMock);
+
+      const service = new StorageService(
+        config.supabaseUrl,
+        config.supabaseServiceRoleKey,
+        config.storageBucket,
+        config.cdnBaseUrl
+      );
+
+      const destFile = path.join(tempTestDir, 'empty.mp4');
+      await expect(service.downloadRawVideo('raw/empty.mp4', destFile)).rejects.toThrow(/empty \(0 bytes\)/i);
     });
   });
 
@@ -183,6 +205,7 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
       const selectMock = {
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        neq: vi.fn().mockReturnThis(),
         order: vi.fn().mockReturnThis(),
         limit: vi.fn().mockReturnThis(),
         maybeSingle: vi.fn().mockResolvedValue({ data: mockCandidate, error: null }),
@@ -202,6 +225,7 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
           return {
             select: selectMock.select,
             eq: selectMock.eq,
+            neq: selectMock.neq,
             order: selectMock.order,
             limit: selectMock.limit,
             maybeSingle: selectMock.maybeSingle,
@@ -223,6 +247,7 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
       mockSupabase.from.mockReturnValue({
         select: vi.fn().mockReturnThis(),
         eq: vi.fn().mockReturnThis(),
+        neq: vi.fn().mockReturnThis(),
         order: vi.fn().mockReturnThis(),
         limit: vi.fn().mockReturnThis(),
         maybeSingle: vi.fn().mockResolvedValue({ data: null, error: null }),
@@ -234,8 +259,10 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
     });
 
     it('publishes transcoded jobs immediately (is_active=true for non-private, false for private)', async () => {
+      const eqLockedBySpy = vi.fn().mockResolvedValue({ error: null });
+      const eqIdSpy = vi.fn().mockReturnValue({ eq: eqLockedBySpy });
       const updatePayloadSpy = vi.fn().mockReturnValue({
-        eq: vi.fn().mockResolvedValue({ error: null }),
+        eq: eqIdSpy,
       });
       mockSupabase.from.mockImplementation((table: string) => {
         if (table === 'videos') {
@@ -250,18 +277,25 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
         storage: {
           downloadRawVideo: ReturnType<typeof vi.fn>;
           uploadTranscodedAssets: ReturnType<typeof vi.fn>;
+          uploadShareMp4: ReturnType<typeof vi.fn>;
         };
-        transcoder: { processVideo: ReturnType<typeof vi.fn> };
+        transcoder: {
+          processVideo: ReturnType<typeof vi.fn>;
+          transcodeShareMp4: ReturnType<typeof vi.fn>;
+        };
       };
       internalQueue.storage.downloadRawVideo = vi.fn().mockResolvedValue(undefined);
       internalQueue.transcoder.processVideo = vi.fn().mockResolvedValue({
         duration: 14,
-        dimensions: { width: 720, height: 1280, aspectRatio: '9:16' },
+        hasAudio: true,
+        dimensions: { width: 720, height: 1280, isPortrait: true, aspectRatio: '9:16' },
         variants: [{ name: '360p' }, { name: '720p' }],
       });
+      internalQueue.transcoder.transcodeShareMp4 = vi.fn().mockResolvedValue(path.join(tempTestDir, 'share.mp4'));
+      internalQueue.storage.uploadShareMp4 = vi.fn().mockResolvedValue('https://cdn.pulse.video/share/vid.mp4');
       internalQueue.storage.uploadTranscodedAssets = vi.fn().mockResolvedValue({
-        masterM3u8Url: 'restricted/vid-review-1/master.m3u8',
-        posterUrl: 'restricted/vid-review-1/poster.webp',
+        masterM3u8Url: 'https://cdn.pulse.video/transcoded/vid-review-1/master.m3u8',
+        posterUrl: 'https://cdn.pulse.video/transcoded/vid-review-1/poster.webp',
       });
 
       await queue.processJob({
@@ -269,13 +303,15 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
         title: 'Creator Upload',
         video_url: 'raw/vid-review-1.mov',
         status: 'processing',
-        visibility: 'age_restricted',
+        visibility: 'public',
       });
 
       expect(internalQueue.storage.downloadRawVideo).toHaveBeenCalledWith(
         'raw/vid-review-1.mov',
         expect.stringMatching(/source\.mov$/)
       );
+      expect(internalQueue.transcoder.transcodeShareMp4).toHaveBeenCalledTimes(1);
+      expect(eqLockedBySpy).toHaveBeenCalledWith('locked_by', config.workerId);
       expect(updatePayloadSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'published',
@@ -285,6 +321,7 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
       );
 
       updatePayloadSpy.mockClear();
+      internalQueue.transcoder.transcodeShareMp4.mockClear();
       await queue.processJob({
         id: 'vid-private-2',
         title: 'Private Creator Upload',
@@ -293,13 +330,62 @@ describe('Oracle Worker Queue and Storage Characterization', () => {
         visibility: 'private',
       });
 
+      expect(internalQueue.transcoder.transcodeShareMp4).not.toHaveBeenCalled();
       expect(updatePayloadSpy).toHaveBeenCalledWith(
         expect.objectContaining({
           status: 'published',
           is_active: false,
+          share_mp4_url: null,
           duration_seconds: 14,
         })
       );
+
+      updatePayloadSpy.mockClear();
+      await queue.processJob({
+        id: 'vid-scheduled-3',
+        title: 'Future Drop',
+        video_url: 'raw/vid-scheduled-3.mp4',
+        thumbnail_url: 'https://cdn.pulse.video/posters/custom-cover.webp',
+        status: 'processing',
+        visibility: 'public',
+        publish_at: new Date(Date.now() + 3600_000).toISOString(),
+      });
+
+      const scheduledCall = updatePayloadSpy.mock.calls[0]?.[0] as Record<string, unknown>;
+      expect(scheduledCall.status).toBe('published');
+      expect(scheduledCall.is_active).toBe(false);
+      expect(scheduledCall).not.toHaveProperty('thumbnail_url');
+    });
+
+    it('marks failed jobs with locked_by guard on corrupt source error', async () => {
+      const eqLockedBySpy = vi.fn().mockResolvedValue({ error: null });
+      const updateSpy = vi.fn().mockReturnValue({
+        eq: vi.fn().mockReturnValue({ eq: eqLockedBySpy }),
+      });
+      mockSupabase.from.mockReturnValue({ update: updateSpy });
+
+      const queue = new JobQueue({ ...config, tempDir: tempTestDir });
+      const internalQueue = queue as unknown as {
+        storage: { downloadRawVideo: ReturnType<typeof vi.fn> };
+      };
+      internalQueue.storage.downloadRawVideo = vi.fn().mockRejectedValue(new Error('Corrupt source file'));
+
+      await queue.processJob({
+        id: 'vid-corrupt-1',
+        title: 'Corrupt Clip',
+        video_url: 'raw/corrupt.mp4',
+        status: 'processing',
+        visibility: 'public',
+      });
+
+      expect(updateSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: 'failed',
+          error_message: 'Corrupt source file',
+          locked_by: null,
+        })
+      );
+      expect(eqLockedBySpy).toHaveBeenCalledWith('locked_by', config.workerId);
     });
   });
 });
