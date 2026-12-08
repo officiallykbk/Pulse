@@ -68,6 +68,7 @@ vi.mock('@/services/supabase', () => ({
 describe('Creator Gap Plan (Phases 1–5)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('VITE_MONETIZATION_ENABLED', 'true');
   });
 
   describe('Database Migration 20261206000002', () => {

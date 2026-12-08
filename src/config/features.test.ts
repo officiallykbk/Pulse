@@ -1,5 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { isTrustAuthV2Enabled } from './features';
+import {
+  isAutoTriageEnabled,
+  isMonetizationEnabled,
+  isPhotoCarouselsEnabled,
+  isPlaybackGesturesEnabled,
+  isScheduledPublishEnabled,
+  isTrustAuthV2Enabled,
+  isVerifiedBadgesEnabled,
+  isWhatsAppShareEnabled,
+} from './features';
 
 describe('client feature flags', () => {
   beforeEach(() => {
@@ -25,5 +34,29 @@ describe('client feature flags', () => {
 
     vi.stubEnv('VITE_TRUST_AUTH_V2', '0');
     expect(isTrustAuthV2Enabled()).toBe(false);
+  });
+
+  it('keeps core playback gestures & WhatsApp share ON by default while benching early features OFF', () => {
+    expect(isPlaybackGesturesEnabled()).toBe(true);
+    expect(isWhatsAppShareEnabled()).toBe(true);
+    expect(isPhotoCarouselsEnabled()).toBe(false);
+    expect(isMonetizationEnabled()).toBe(false);
+    expect(isScheduledPublishEnabled()).toBe(false);
+    expect(isAutoTriageEnabled()).toBe(false);
+    expect(isVerifiedBadgesEnabled()).toBe(false);
+  });
+
+  it('allows opting into benched features via env flags', () => {
+    vi.stubEnv('VITE_PHOTO_CAROUSELS', 'true');
+    vi.stubEnv('VITE_MONETIZATION_ENABLED', 'true');
+    vi.stubEnv('VITE_SCHEDULED_PUBLISH', 'true');
+    vi.stubEnv('VITE_AUTO_TRIAGE', 'true');
+    vi.stubEnv('VITE_VERIFIED_BADGES', 'true');
+
+    expect(isPhotoCarouselsEnabled()).toBe(true);
+    expect(isMonetizationEnabled()).toBe(true);
+    expect(isScheduledPublishEnabled()).toBe(true);
+    expect(isAutoTriageEnabled()).toBe(true);
+    expect(isVerifiedBadgesEnabled()).toBe(true);
   });
 });

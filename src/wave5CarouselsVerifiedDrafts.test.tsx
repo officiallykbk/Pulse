@@ -158,6 +158,7 @@ describe('Wave 5 & Cross-System Dependents: Carousels, Verified Badge, Drafts, S
 
   describe('Verified Creator Badge & Admin Verification Toggle', () => {
     it('renders VerifiedBadge in VideoCaption only when isVerified is true', () => {
+      vi.stubEnv('VITE_VERIFIED_BADGES', 'true');
       const { rerender } = render(
         <VideoCaption
           creatorName="Ama"
@@ -184,6 +185,7 @@ describe('Wave 5 & Cross-System Dependents: Carousels, Verified Badge, Drafts, S
     });
 
     it('allows admin to verify and unverify a creator in AdminUsersTab', () => {
+      vi.stubEnv('VITE_VERIFIED_BADGES', 'true');
       const onToggleVerifyUser = vi.fn();
       const profiles: Profile[] = [
         {

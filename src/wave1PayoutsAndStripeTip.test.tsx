@@ -63,6 +63,7 @@ function PaymentReturnHarness({ authReady, onVerified }: { authReady: boolean; o
 describe('Wave 1: Payout Withdrawals, Stripe Card Tips & Moderation Inbox Trigger', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv('VITE_MONETIZATION_ENABLED', 'true');
   });
 
   describe('SQL Migration 20261207000001', () => {

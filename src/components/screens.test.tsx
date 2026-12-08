@@ -328,6 +328,7 @@ describe('VideoOptionsSheet report flow', () => {
 
 describe('TopBar', () => {
   it('renders an explicit "Go Pro" CTA pill for free and anonymous users', async () => {
+    vi.stubEnv('VITE_MONETIZATION_ENABLED', 'true');
     const user = userEvent.setup();
     const onUpgrade = vi.fn();
     render(<TopBar tier="free" onUpgrade={onUpgrade} onSearch={vi.fn()} />);

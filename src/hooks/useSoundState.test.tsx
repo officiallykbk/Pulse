@@ -211,6 +211,7 @@ describe('Sound & Mute State System', () => {
   });
 
   it('only shows Dash tip button for other creators who have tips_enabled === true', () => {
+    vi.stubEnv('VITE_MONETIZATION_ENABLED', 'true');
     const baseVideo = makeVideo({
       uploader_id: 'creator-99',
       uploader: { id: 'creator-99', display_name: 'Kofi Beats', avatar_url: null, tips_enabled: false },

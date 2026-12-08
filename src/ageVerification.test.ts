@@ -13,7 +13,6 @@ import {
 } from '../functions/_lib/ageVerification';
 import { onRequestGet as handleAgeStatus } from '../functions/api/age/status';
 import { onRequestPost as handleAgeVerify } from '../functions/api/age/verify';
-import { onRequestGet as handleRestrictedMedia } from '../functions/api/media/restricted/[id]';
 import { ageVerificationService } from './services/ageVerification';
 
 describe('Phase 3: Age Verification & Media Isolation', () => {
@@ -207,108 +206,6 @@ describe('Phase 3: Age Verification & Media Isolation', () => {
       expect(setCookie).toContain(`${AGE_COOKIE_NAME}=`);
       expect(setCookie).toContain('HttpOnly');
       expect(setCookie).toContain('SameSite=Strict');
-    });
-  });
-
-  describe('Restricted Media Endpoint: GET /api/media/restricted/:id', () => {
-    const validVideoId = '11111111-2222-4333-8444-555555555555';
-
-    it('returns 403 when age_verified cookie is missing', async () => {
-      const req = new Request(`https://pulse.example/api/media/restricted/${validVideoId}`);
-      const res = await handleRestrictedMedia({
-        request: req,
-        env: {
-          SUPABASE_URL: 'https://test.supabase.co',
-          SUPABASE_ANON_KEY: 'test-anon-key',
-        },
-        params: { id: validVideoId },
-      });
-
-      expect(res.status).toBe(403);
-      const data = await res.json();
-      expect(data.error).toContain('Age verification required');
-    });
-
-    it('returns 403 when age_verified token is forged or expired', async () => {
-      const fakeToken = 'ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff';
-      const req = new Request(`https://pulse.example/api/media/restricted/${validVideoId}`, {
-        headers: {
-          Cookie: `${AGE_COOKIE_NAME}=${fakeToken}`,
-        },
-      });
-
-      const res = await handleRestrictedMedia({
-        request: req,
-        env: {
-          SUPABASE_URL: 'https://test.supabase.co',
-          SUPABASE_ANON_KEY: 'test-anon-key',
-        },
-        params: { id: validVideoId },
-      });
-
-      expect(res.status).toBe(403);
-    });
-
-    it('issues signed media and poster URLs when valid age token is provided', async () => {
-      const token = generateAgeToken();
-      await saveAgeVerification(token);
-
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-        const urlStr = typeof input === 'string' ? input : (input as Request).url;
-
-        // Query video metadata
-        if (urlStr.includes('/rest/v1/videos')) {
-          return new Response(
-            JSON.stringify([
-              {
-                id: validVideoId,
-                title: 'Restricted Documentary',
-                description: 'Mature themes',
-                video_url: `restricted/${validVideoId}/master.m3u8`,
-                thumbnail_url: `restricted/${validVideoId}/poster.webp`,
-                duration_seconds: 120,
-                visibility: 'age_restricted',
-                status: 'ready',
-              },
-            ]),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        // Sign media URL
-        if (urlStr.includes('/storage/v1/object/sign/videos/')) {
-          const body = JSON.parse((init?.body as string) || '{}');
-          expect(body.expiresIn).toBe(300);
-          return new Response(
-            JSON.stringify({ signedURL: `/videos/restricted/signed-asset-token` }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        return new Response('Not found', { status: 404 });
-      });
-
-      const req = new Request(`https://pulse.example/api/media/restricted/${validVideoId}`, {
-        headers: {
-          Cookie: `${AGE_COOKIE_NAME}=${token}`,
-        },
-      });
-
-      const res = await handleRestrictedMedia({
-        request: req,
-        env: {
-          SUPABASE_URL: 'https://test.supabase.co',
-          SUPABASE_SERVICE_ROLE_KEY: 'test-service-key',
-        },
-        params: { id: validVideoId },
-      });
-
-      expect(res.status).toBe(200);
-      const data = await res.json();
-      expect(data.id).toBe(validVideoId);
-      expect(data.visibility).toBe('age_restricted');
-      expect(data.video_url).toContain('/storage/v1/videos/restricted/signed-asset-token');
-      expect(data.expires_in).toBe(300);
     });
   });
 

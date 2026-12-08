@@ -64,7 +64,7 @@ describe('UploadScreen Component (Phase 2)', () => {
     // Audience visibility options are mounted and default to Public
     expect(screen.getByRole('button', { name: /Public/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Private/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /18\+ Only/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /18\+ Only/i })).not.toBeInTheDocument();
 
     // Immediate publish submit button
     expect(screen.getByRole('button', { name: /Publish Video/i })).toBeInTheDocument();
@@ -108,7 +108,7 @@ describe('UploadScreen Component (Phase 2)', () => {
     }));
   });
 
-  it('respects Private and 18+ Only visibility selections on upload', async () => {
+  it('respects Private visibility selection on upload', async () => {
     const onUploaded = vi.fn();
     render(<UploadScreen onUploaded={onUploaded} />);
 

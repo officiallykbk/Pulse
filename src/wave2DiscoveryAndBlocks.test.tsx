@@ -127,7 +127,7 @@ describe('Wave 2: Discovery, Feed Switcher, Hashtags & Persistent Blocking', () 
               contains: () => ({
                 eq: () => ({
                   in: () => ({
-                    in: () => ({
+                    eq: () => ({
                       order: () => ({
                         limit: async () => ({ data: [sampleVideo], error: null }),
                       }),

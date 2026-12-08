@@ -123,10 +123,6 @@ describe('Auth, Media Cross-Origin & Local Pages Functions Routing Fixes', () =>
         modulePath: './functions/media/[[path]].ts',
         params: { path: ['videos', 'mock', 'clip-12.mp4'] },
       });
-      expect(matchPagesRoute('/api/media/stream/vid-99')).toEqual({
-        modulePath: './functions/api/media/stream/[id].ts',
-        params: { id: 'vid-99' },
-      });
       expect(matchPagesRoute('/api/unknown/endpoint')).toBeNull();
     });
   });

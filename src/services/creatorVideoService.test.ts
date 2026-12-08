@@ -98,16 +98,6 @@ describe('creatorVideoService', () => {
       expect(eqUpdateMock).toHaveBeenCalledWith('id', 'v-123');
     });
 
-    it('restores video to 18+ view by setting visibility=age_restricted and is_active=true', async () => {
-      await setVideoVisibility('v-123', 'age_restricted');
-
-      expect(updateMock).toHaveBeenCalledWith({
-        visibility: 'age_restricted',
-        is_active: true,
-      });
-      expect(eqUpdateMock).toHaveBeenCalledWith('id', 'v-123');
-    });
-
     it('throws error when database update fails', async () => {
       eqUpdateMock.mockResolvedValueOnce({ error: { message: 'RLS violation' } });
 

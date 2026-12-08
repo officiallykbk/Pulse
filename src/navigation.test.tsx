@@ -179,6 +179,7 @@ describe('viewer navigation journeys', () => {
   });
 
   it('continues to Pro after the sign-in that Go Pro requested', async () => {
+    vi.stubEnv('VITE_MONETIZATION_ENABLED', 'true');
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Go Pro' }));
     fireEvent.change(screen.getByPlaceholderText('you@example.com'), { target: { value: 'viewer@example.test' } });
@@ -197,6 +198,7 @@ describe('viewer navigation journeys', () => {
   });
 
   it('keeps the current journey during sign-in and ignores a response after the viewer cancels', async () => {
+    vi.stubEnv('VITE_MONETIZATION_ENABLED', 'true');
     let finish!: (result: { error: string | null }) => void;
     state.signIn.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
     const { rerender } = render(<App />);

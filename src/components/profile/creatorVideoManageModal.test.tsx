@@ -13,7 +13,7 @@ const mockVideo: Video = {
   duration_seconds: 45,
   uploader_id: 'user-1',
   is_active: true,
-  visibility: 'age_restricted',
+  visibility: 'public',
   status: 'published',
   view_count: 120,
   like_count: 34,
@@ -38,11 +38,11 @@ describe('CreatorVideoManageModal', () => {
 
     expect(screen.getByRole('heading', { name: 'Manage Video' })).toBeInTheDocument();
     expect(screen.getByText('Accra Highlife Jam #accra')).toBeInTheDocument();
-    expect(screen.getByText('18+ Restricted')).toBeInTheDocument();
+    expect(screen.getAllByText('Public').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/120 views · 34 likes/)).toBeInTheDocument();
 
     expect(screen.getByRole('button', { name: 'Public' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '18+ Only' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '18+ Only' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Private' })).toBeInTheDocument();
     expect(screen.getByText('Hide from Public')).toBeInTheDocument();
     expect(screen.getByText('Edit Title & Caption')).toBeInTheDocument();
@@ -133,7 +133,7 @@ describe('CreatorVideoManageModal', () => {
     });
   });
 
-  it('allows switching directly between Public and 18+ Only visibility', async () => {
+  it('allows switching directly between Public and Private visibility', async () => {
     const publicVideo: Video = {
       ...mockVideo,
       visibility: 'public',
@@ -151,15 +151,15 @@ describe('CreatorVideoManageModal', () => {
       />
     );
 
-    fireEvent.click(screen.getByRole('button', { name: '18+ Only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Private' }));
 
     await waitFor(() => {
-      expect(setVisibilitySpy).toHaveBeenCalledWith('video-123', 'age_restricted');
+      expect(setVisibilitySpy).toHaveBeenCalledWith('video-123', 'private');
       expect(onUpdated).toHaveBeenCalledWith(
         expect.objectContaining({
           id: 'video-123',
-          visibility: 'age_restricted',
-          is_active: true,
+          visibility: 'private',
+          is_active: false,
         })
       );
     });
