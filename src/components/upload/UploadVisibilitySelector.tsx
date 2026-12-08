@@ -1,4 +1,4 @@
-import { AlertTriangle, Globe, Lock } from 'lucide-react';
+import { Globe, Lock } from 'lucide-react';
 import type { VideoVisibility } from '@/types';
 
 interface UploadVisibilitySelectorProps {
@@ -14,15 +14,14 @@ const VISIBILITY_OPTIONS: {
 }[] = [
   { value: 'public', label: 'Public', sublabel: 'Feed', Icon: Globe },
   { value: 'private', label: 'Private', sublabel: 'Only you', Icon: Lock },
-  { value: 'age_restricted', label: '18+ Only', sublabel: 'Restricted', Icon: AlertTriangle },
 ];
 
-/** Three-option audience visibility selector for video uploads. */
+/** Two-option audience visibility selector for video uploads. */
 export function UploadVisibilitySelector({ visibility, onChange }: UploadVisibilitySelectorProps) {
   return (
     <div>
       <label className="mb-1.5 block text-sm font-medium text-white/80">Visibility</label>
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         {VISIBILITY_OPTIONS.map(({ value, label, sublabel, Icon }) => {
           const selected = visibility === value;
           return (

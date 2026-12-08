@@ -94,17 +94,30 @@ export function VideoFeed({
     feedItems.findIndex((item) => item.type === 'video' && item.id === initialVideoId)
   ));
   const restoredVideoId = useRef<string | null>(null);
+  const prevFeedModeRef = useRef<FeedMode | undefined>(feedMode);
   const containerHeight = useContainerHeight(scrollRef);
 
   const virtualizer = useVirtualizer({
     count: feedItems.length,
     getScrollElement: () => scrollRef.current,
+    getItemKey: (index) => feedItems[index]?.id ?? index,
     estimateSize: () => containerHeight,
     initialOffset: activeIndex * containerHeight,
     initialRect: { width: window.innerWidth, height: containerHeight },
     overscan: 2, // Stable snap anchors: 2 above, active, 2 below
     gap: 0,
   });
+
+  useEffect(() => {
+    if (prevFeedModeRef.current !== feedMode) {
+      prevFeedModeRef.current = feedMode;
+      restoredVideoId.current = null;
+      setActiveIndex(0);
+      if (scrollRef.current) {
+        scrollRef.current.scrollTop = 0;
+      }
+    }
+  }, [feedMode]);
 
   useEffect(() => {
     virtualizer.measure();
@@ -357,7 +370,7 @@ export function VideoFeed({
 
             return (
               <div
-                key={virtualItem.key}
+                key={item.id}
                 data-index={virtualItem.index}
                 data-video-id={item.video?.id}
                 data-active={isItemActive}
@@ -371,6 +384,7 @@ export function VideoFeed({
                 <div className="relative h-full w-full overflow-hidden bg-black">
                   {item.type === 'ad' ? (
                     <AdContainer
+                      key={item.id}
                       tier={tier}
                       onNext={scrollToNext}
                       onUpgrade={onUpgrade}
@@ -383,6 +397,7 @@ export function VideoFeed({
                     />
                   ) : item.video ? (
                     <VideoCard
+                      key={item.video.id}
                       video={item.video}
                       isActive={isItemActive}
                       slotState={slotState}

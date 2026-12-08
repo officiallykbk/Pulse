@@ -178,7 +178,32 @@ export function useNavigation() {
     if (modalIds?.length) window.history.replaceState({ ...window.history.state, pulseModals: modalIds }, '');
   }, [currentKey]);
 
-  return { entries, current: entries[entries.length - 1], parent: entries[entries.length - 2], push, back, selectTab, rememberVideo };
+  const filterWatchPlaylist = useCallback((predicate: (video: Video) => boolean) => {
+    const current = entriesRef.current;
+    const last = current[current.length - 1];
+    if (last?.view !== 'watch') return;
+
+    const currentPlaylist = last.playlist ?? [];
+    if (currentPlaylist.length === 0) {
+      back();
+      return;
+    }
+
+    const filtered = currentPlaylist.filter(predicate);
+    if (filtered.length === 0) {
+      back();
+      return;
+    }
+
+    const nextVideoId = filtered.some((v) => v.id === last.videoId) ? last.videoId : filtered[0].id;
+    const updated: NavigationEntry = { ...last, videoId: nextVideoId, playlist: filtered };
+    const next = [...current.slice(0, -1), updated];
+    entriesRef.current = next;
+    cache.current.set(updated.key, updated);
+    setEntries(next);
+  }, [back]);
+
+  return { entries, current: entries[entries.length - 1], parent: entries[entries.length - 2], push, back, selectTab, rememberVideo, filterWatchPlaylist };
 }
 
 export function backLabel(parent?: NavigationEntry): string {

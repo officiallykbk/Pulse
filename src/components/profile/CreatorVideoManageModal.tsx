@@ -79,11 +79,7 @@ export function CreatorVideoManageModal({
     video.publish_at && new Date(video.publish_at).getTime() > Date.now()
   );
   const isCurrentlyPrivate = video.visibility === 'private' || (!video.is_active && !isScheduledFuture);
-  const currentVisibility: VideoVisibility = isCurrentlyPrivate
-    ? 'private'
-    : video.visibility === 'age_restricted'
-    ? 'age_restricted'
-    : 'public';
+  const currentVisibility: VideoVisibility = isCurrentlyPrivate ? 'private' : 'public';
 
   const handleSelectVisibility = async (nextVisibility: VideoVisibility) => {
     if (nextVisibility === currentVisibility) return;
@@ -93,14 +89,12 @@ export function CreatorVideoManageModal({
       const updated: Video = {
         ...video,
         visibility: nextVisibility,
-        is_active: nextVisibility !== 'private',
+        is_active: nextVisibility !== 'private' && !isScheduledFuture,
       };
       onVideoUpdated?.(updated);
       toast.success(
         nextVisibility === 'private'
           ? 'Video hidden from public view'
-          : nextVisibility === 'age_restricted'
-          ? 'Video set to 18+ restricted'
           : 'Video is now public'
       );
       void close();
@@ -315,10 +309,6 @@ export function CreatorVideoManageModal({
                 <span className="rounded bg-yellow-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-yellow-300">
                   Hidden / Private
                 </span>
-              ) : currentVisibility === 'age_restricted' ? (
-                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                  18+ Restricted
-                </span>
               ) : (
                 <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                   Public
@@ -359,10 +349,9 @@ export function CreatorVideoManageModal({
             {/* Audience Visibility Selector */}
             <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
               <div className="mb-2 text-xs font-medium text-white/60">Audience Visibility</div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 {([
                   { value: 'public', label: 'Public' },
-                  { value: 'age_restricted', label: '18+ Only' },
                   { value: 'private', label: 'Private' },
                 ] as const).map((opt) => {
                   const active = currentVisibility === opt.value;

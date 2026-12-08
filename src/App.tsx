@@ -54,7 +54,7 @@ function App() {
     recordFeedSignal,
   } = useVideos();
   const { uploaded, liked: likedVideos, loading: userVideosLoading, refresh: refreshUserVideos } = useUserVideos(user?.id ?? null);
-  const { entries, current, parent, push, back, selectTab, rememberVideo } = useNavigation();
+  const { entries, current, parent, push, back, selectTab, rememberVideo, filterWatchPlaylist } = useNavigation();
   const view = current.view;
   const [authOpen, setAuthOpen] = useState(false);
   const [authRequest, setAuthRequest] = useState<AuthRequest & { visitKey: string }>();
@@ -235,6 +235,9 @@ function App() {
       try {
         await blockUser(targetId);
         removeVideosByCreator(targetId);
+        if (current.view === 'watch') {
+          filterWatchPlaylist((v) => v.uploader_id !== targetId);
+        }
         toast.success(`Blocked @${creatorLabel}`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : 'Could not block creator');
@@ -249,7 +252,7 @@ function App() {
       return;
     }
     void executeBlock();
-  }, [user, requireAuth, removeVideosByCreator]);
+  }, [user, requireAuth, removeVideosByCreator, current.view, filterWatchPlaylist]);
 
   const handleSelectTab = (tab: MainView) => {
     if (!adLocked) selectTab(tab);

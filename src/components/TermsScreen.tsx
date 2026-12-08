@@ -40,7 +40,7 @@ export function TermsScreen({ onBack }: TermsScreenProps) {
               You must be at least 13 years old to use {APP_IDENTITY.name}. You are responsible for safeguarding your credentials and all activities occurring under your account.
             </p>
             <p className="text-xs text-white/70">
-              Access to content labeled &ldquo;18+ Only&rdquo; requires a separate device-level self-declaration gate without collecting government IDs, birthdates, or personal identity documents.
+              Accessing Pulse requires confirming you are 18+ via our device-level self-declaration gate without collecting government IDs, birthdates, or personal identity documents.
             </p>
           </section>
 

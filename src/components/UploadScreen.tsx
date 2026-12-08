@@ -1,5 +1,5 @@
 import { AlertCircle, CalendarClock, Check, Film, Images, Link2, Music2, Plus, ShieldAlert, Trash2, Upload, X } from 'lucide-react';
-import { isPhotoCarouselsEnabled } from '@/config/features';
+import { isPhotoCarouselsEnabled, isScheduledPublishEnabled } from '@/config/features';
 import { SmartHashtagInput } from '@/components/SmartHashtagInput';
 import { MAX_CAROUSEL_SLIDES } from '@/services/carouselUpload';
 import { UploadDropzone } from './upload/UploadDropzone';
@@ -396,7 +396,7 @@ export function UploadScreen({ onUploaded, initialSound, onClearSound }: UploadS
             />
           </label>
 
-          {visibility !== 'private' && (
+          {isScheduledPublishEnabled() && visibility !== 'private' && (
             <div className="rounded-xl border border-white/10 bg-surface-raised px-3.5 py-2.5">
               <label className="flex cursor-pointer items-center justify-between">
                 <div className="flex items-center gap-2">

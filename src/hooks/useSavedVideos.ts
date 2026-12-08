@@ -25,7 +25,7 @@ export function useSavedVideos(userId: string | null, active = true) {
           .in('id', localIds)
           .eq('is_active', true)
           .eq('status', 'published')
-          .in('visibility', ['public', 'age_restricted']);
+          .eq('visibility', 'public');
 
         const videosById = new Map<string, Video>((videos ?? []).map((video) => [video.id, video as Video]));
         setSavedVideos(localIds.flatMap((id) => {
@@ -61,7 +61,7 @@ export function useSavedVideos(userId: string | null, active = true) {
         .in('id', ids)
         .eq('is_active', true)
         .eq('status', 'published')
-        .in('visibility', ['public', 'age_restricted']);
+        .eq('visibility', 'public');
       const videosById = new Map<string, Video>((videos ?? []).map((video) => [video.id, video as Video]));
       setSavedVideos(ids.flatMap((id) => {
         const video = videosById.get(id);

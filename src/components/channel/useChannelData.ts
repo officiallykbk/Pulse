@@ -105,7 +105,7 @@ export function useChannelData({ creator, feedVideos = [] }: UseChannelDataOptio
           .eq('uploader_id', creator.id)
           .eq('is_active', true)
           .in('status', ['published', 'ready'])
-          .in('visibility', ['public', 'age_restricted'])
+          .eq('visibility', 'public')
           .order('created_at', { ascending: false });
 
         let videoRows: Video[] | null = (fetchedVideos as Video[] | null) ?? null;

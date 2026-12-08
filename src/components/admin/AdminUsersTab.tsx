@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BadgeCheck, Loader2, Search, UserCheck, UserX } from 'lucide-react';
 import { GeneratedAvatar } from '@/components/GeneratedAvatar';
+import { isVerifiedBadgesEnabled } from '@/config/features';
 import { VerifiedBadge } from '@/components/VerifiedBadge';
 import type { Profile } from '@/types';
 
@@ -93,7 +94,7 @@ export function AdminUsersTab({
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
-                {!profile.is_banned && onToggleVerifyUser && (
+                {isVerifiedBadgesEnabled() && !profile.is_banned && onToggleVerifyUser && (
                   <button
                     type="button"
                     onClick={() => onToggleVerifyUser(profile.id, !profile.is_verified)}

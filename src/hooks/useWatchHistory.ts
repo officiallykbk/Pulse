@@ -34,7 +34,7 @@ export function useWatchHistory(userId: string | null, active = true) {
           .in('id', ids)
           .eq('is_active', true)
           .eq('status', 'published')
-          .in('visibility', ['public', 'age_restricted']);
+          .eq('visibility', 'public');
 
         const videoMap = new Map((videos ?? []).map((video) => [video.id, video as Video]));
         setHistory(
@@ -79,7 +79,7 @@ export function useWatchHistory(userId: string | null, active = true) {
         .in('id', ids)
         .eq('is_active', true)
         .eq('status', 'published')
-        .in('visibility', ['public', 'age_restricted']);
+        .eq('visibility', 'public');
       const videoMap = new Map((videos ?? []).map((video) => [video.id, video]));
       setHistory(
         rows.flatMap((row) => {

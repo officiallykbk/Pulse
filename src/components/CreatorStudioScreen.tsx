@@ -14,6 +14,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { isMonetizationEnabled } from '@/config/features';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { supabase } from '@/services/supabase';
 import {
@@ -293,28 +294,30 @@ export function CreatorStudioScreen({ signedIn = true, onSignIn, onBack }: Creat
         </div>
 
         {/* Sub-navigation */}
-        <div className="mb-5 grid grid-cols-2 rounded-xl bg-surface-raised p-1">
-          <button
-            type="button"
-            onClick={() => setTab('performance')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
-              tab === 'performance' ? 'bg-accent text-white' : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <BarChart3 className="h-3.5 w-3.5" />
-            Performance
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('earnings')}
-            className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
-              tab === 'earnings' ? 'bg-accent text-white' : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Wallet className="h-3.5 w-3.5" />
-            Dash Earnings
-          </button>
-        </div>
+        {isMonetizationEnabled() && (
+          <div className="mb-5 grid grid-cols-2 rounded-xl bg-surface-raised p-1">
+            <button
+              type="button"
+              onClick={() => setTab('performance')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+                tab === 'performance' ? 'bg-accent text-white' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <BarChart3 className="h-3.5 w-3.5" />
+              Performance
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('earnings')}
+              className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition-colors ${
+                tab === 'earnings' ? 'bg-accent text-white' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5" />
+              Dash Earnings
+            </button>
+          </div>
+        )}
 
         {loading && (
           <div className="flex items-center justify-center py-12">
@@ -430,8 +433,16 @@ export function CreatorStudioScreen({ signedIn = true, onSignIn, onBack }: Creat
                     {formatGhsFromPesewas(payoutSummary.available_balance_pesewas)}
                   </p>
                   <p className="mt-1 text-[11px] text-white/55">
-                    {formatGhsFromPesewas(summary.tips_net_pesewas)} net ({days}d) · {summary.tips_count} verified {summary.tips_count === 1 ? 'Dash' : 'Dashes'} · 90% share
+                    {formatGhsFromPesewas(summary.tips_net_pesewas)} net ({days}d)
+                    {(summary.tips_net_usd_cents ?? 0) > 0 && ` + $${((summary.tips_net_usd_cents ?? 0) / 100).toFixed(2)} USD`}
+                    {' · '}
+                    {summary.tips_count} verified {summary.tips_count === 1 ? 'Dash' : 'Dashes'} · 90% share
                   </p>
+                  {((payoutSummary.usd_net_cents ?? 0) > 0 || (summary.tips_net_usd_cents ?? 0) > 0) && (
+                    <p className="mt-0.5 text-[11px] text-amber-200/85">
+                      International Card Tips: ${((payoutSummary.usd_net_cents || summary.tips_net_usd_cents || 0) / 100).toFixed(2)} USD lifetime · MoMo payouts settle from GHS balance
+                    </p>
+                  )}
                   {(payoutSummary.pending_payout_pesewas > 0 || payoutSummary.paid_payout_pesewas > 0) && (
                     <p className="mt-0.5 text-[11px] text-white/45">
                       {payoutSummary.pending_payout_pesewas > 0 && `Pending: ${formatGhsFromPesewas(payoutSummary.pending_payout_pesewas)}`}

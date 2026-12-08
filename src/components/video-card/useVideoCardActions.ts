@@ -6,7 +6,6 @@ import { useLikes } from '@/hooks/useLikes';
 import { useSoundState } from '@/hooks/useSoundState';
 import { anonymousState } from '@/lib/anonymousState';
 import { feedActions } from '@/lib/feedActions';
-import { ageVerificationService } from '@/services/ageVerification';
 import type { FeedSignalType } from '@/services/feedRanker';
 import { supabase } from '@/services/supabase';
 import type { AuthIntent } from '@/components/TrustConversionModal';
@@ -23,7 +22,7 @@ interface UseVideoCardActionsOptions {
   shareUrl?: string;
 }
 
-/** Manages playback-adjacent interactions, age-restricted URL resolution, and feed action bindings for a VideoCard. */
+/** Manages playback-adjacent interactions and feed action bindings for a VideoCard. */
 export function useVideoCardActions({
   video,
   isActive,
@@ -54,50 +53,12 @@ export function useVideoCardActions({
   const tapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewedRef = useRef(false);
 
-  const isRestricted = video.visibility === 'age_restricted';
-  const [ageVerified, setAgeVerified] = useState(() => ageVerificationService.getSnapshot() === 'verified');
-  const [ageModalOpen, setAgeModalOpen] = useState(false);
   const [conversionModalOpen, setConversionModalOpen] = useState(false);
   const [conversionIntent, setConversionIntent] = useState<AuthIntent>('default');
-  const [playableUrls, setPlayableUrls] = useState({
+  const playableUrls = {
     videoUrl: video.video_url,
     posterUrl: video.thumbnail_url,
-  });
-
-  useEffect(() => {
-    return ageVerificationService.subscribe(() => {
-      setAgeVerified(ageVerificationService.getSnapshot() === 'verified');
-    });
-  }, []);
-
-  useEffect(() => {
-    if (isRestricted && isActive && ageVerificationService.getSnapshot() === 'unknown') {
-      void ageVerificationService.status().then((status) => {
-        setAgeVerified(status === 'verified');
-      });
-    }
-  }, [isRestricted, isActive]);
-
-  useEffect(() => {
-    setPlayableUrls({
-      videoUrl: video.video_url,
-      posterUrl: video.thumbnail_url,
-    });
-
-    if (isRestricted && ageVerified) {
-      void fetch(`/api/media/restricted/${video.id}`, { credentials: 'same-origin' })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.video_url) {
-            setPlayableUrls({
-              videoUrl: data.video_url,
-              posterUrl: data.thumbnail_url || video.thumbnail_url,
-            });
-          }
-        })
-        .catch(() => {});
-    }
-  }, [isRestricted, ageVerified, video.id, video.video_url, video.thumbnail_url]);
+  };
 
   useEffect(() => {
     setCommentCount(video.comment_count);
@@ -355,11 +316,6 @@ export function useVideoCardActions({
     savingVideo,
     captionExpanded,
     setCaptionExpanded,
-    isRestricted,
-    ageVerified,
-    setAgeVerified,
-    ageModalOpen,
-    setAgeModalOpen,
     conversionModalOpen,
     setConversionModalOpen,
     conversionIntent,

@@ -13,6 +13,7 @@ import {
   User as UserIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { isMonetizationEnabled } from '@/config/features';
 import type { CreatorPreview } from '@/components/CreatorChannelScreen';
 import { useSavedVideos } from '@/hooks/useSavedVideos';
 import { useWatchHistory } from '@/hooks/useWatchHistory';
@@ -185,7 +186,7 @@ export function ProfileScreen({
           following={following}
         />
 
-        {tier === 'pro' ? (
+        {isMonetizationEnabled() && (tier === 'pro' ? (
           <div className="mb-4 flex items-center justify-center gap-2 rounded-full bg-accent/15 py-3.5 font-semibold text-accent">
             <Crown className="h-5 w-5" />
             Pro Active — Ad-Free
@@ -198,7 +199,7 @@ export function ProfileScreen({
             <Crown className="h-5 w-5" />
             Upgrade to Pro
           </button>
-        )}
+        ))}
 
         {onOpenStudio && (
           <button
@@ -207,7 +208,7 @@ export function ProfileScreen({
             className="mb-4 flex w-full items-center justify-center gap-2 rounded-full border border-white/15 bg-surface-raised py-3 text-sm font-semibold text-white transition-colors hover:bg-surface-elevated"
           >
             <BarChart3 className="h-4 w-4 text-accent" />
-            Creator Studio &amp; Earnings
+            {isMonetizationEnabled() ? 'Creator Studio & Earnings' : 'Creator Studio'}
           </button>
         )}
 

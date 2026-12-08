@@ -1,6 +1,7 @@
 import { ArrowLeft, Search, Crown } from 'lucide-react';
 import type { UserTier } from '@/types';
 import type { FeedMode } from '@/hooks/useVideos';
+import { isMonetizationEnabled } from '@/config/features';
 import { APP_IDENTITY } from '@/config/appIdentity';
 
 interface TopBarProps {
@@ -106,7 +107,7 @@ export function TopBar({
       )}
 
       <div className="flex items-center gap-2">
-        {tier !== 'pro' && !hideUpgrade && !onBack && (
+        {isMonetizationEnabled() && tier !== 'pro' && !hideUpgrade && !onBack && (
           <button
             onClick={onUpgrade}
             disabled={disabled}

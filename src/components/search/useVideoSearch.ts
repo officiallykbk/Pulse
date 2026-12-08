@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect } from 'react';
 import { supabase, publicSupabase } from '@/services/supabase';
+import { getBlockedUserIds } from '@/services/userBlocksService';
 import type { Video } from '@/types';
 
 interface SearchMatch {
@@ -46,20 +47,27 @@ export function useVideoSearch() {
 
     async function loadTrending() {
       try {
-        const [tagsRes, videosRes] = await Promise.all([
+        const nowIso = new Date().toISOString();
+        const videosBase = typeof publicSupabase?.from === 'function'
+          ? publicSupabase
+              .from('videos')
+              .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, publish_at, audio_track_id, audio_title, tags, view_count, like_count, comment_count, share_count, created_at')
+              .eq('is_active', true)
+              .in('status', ['published', 'ready'])
+              .eq('visibility', 'public')
+          : null;
+        const videosFiltered = videosBase && typeof (videosBase as { or?: (f: string) => typeof videosBase }).or === 'function'
+          ? (videosBase as { or: (f: string) => typeof videosBase }).or(`publish_at.is.null,publish_at.lte.${nowIso}`)
+          : videosBase;
+
+        const [tagsRes, videosRes, blockedIds] = await Promise.all([
           typeof publicSupabase?.rpc === 'function'
             ? publicSupabase.rpc('get_trending_tags', { result_limit: 10 })
             : Promise.resolve({ data: null, error: null }),
-          typeof publicSupabase?.from === 'function'
-            ? publicSupabase
-                .from('videos')
-                .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, hls_master_url, tags, view_count, like_count, comment_count, share_count, created_at')
-                .eq('is_active', true)
-                .in('status', ['published', 'ready'])
-                .in('visibility', ['public', 'age_restricted'])
-                .order('trending_score', { ascending: false })
-                .limit(9)
+          videosFiltered
+            ? videosFiltered.order('trending_score', { ascending: false }).limit(9)
             : Promise.resolve({ data: null, error: null }),
+          getBlockedUserIds(),
         ]);
 
         if (!active) return;
@@ -69,7 +77,36 @@ export function useVideoSearch() {
               video_count: Number(t.video_count ?? 0),
             }))
           : [];
-        const videos = Array.isArray(videosRes?.data) ? (videosRes.data as Video[]) : [];
+        const nowMs = Date.now();
+        const rawVideos = (Array.isArray(videosRes?.data) ? (videosRes.data as Video[]) : []).filter(
+          (v) =>
+            (!v.publish_at || Date.parse(v.publish_at) <= nowMs) &&
+            (!v.uploader_id || !blockedIds.has(v.uploader_id))
+        );
+
+        const uploaderIds = [...new Set(rawVideos.map((v) => v.uploader_id).filter(Boolean))] as string[];
+        const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null; tips_enabled?: boolean; is_verified?: boolean }>();
+        if (uploaderIds.length > 0 && typeof publicSupabase?.from === 'function') {
+          try {
+            const { data: profiles } = await publicSupabase
+              .from('profiles')
+              .select('id, display_name, avatar_url, tips_enabled, is_verified')
+              .in('id', uploaderIds);
+            (profiles ?? []).forEach((p) => {
+              if (p && typeof p.id === 'string') {
+                profileMap.set(p.id, p);
+              }
+            });
+          } catch {
+            // Non-blocking profile enrichment
+          }
+        }
+        if (!active) return;
+        const videos = rawVideos.map((v) => {
+          if (v.uploader || !v.uploader_id) return v;
+          const found = profileMap.get(v.uploader_id);
+          return found ? { ...v, uploader: found } : v;
+        });
 
         trendingCache = { fetchedAt: Date.now(), tags, videos };
         setTrendingTags(tags);
@@ -162,11 +199,11 @@ export function useVideoSearch() {
 
       const { data: initialData, error: selectError } = await supabase
         .from('videos')
-        .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at')
+        .select('id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, publish_at, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at')
         .in('id', matches.map((match) => match.id))
         .eq('is_active', true)
         .in('status', ['published', 'ready'])
-        .in('visibility', ['public', 'age_restricted'])
+        .eq('visibility', 'public')
         .abortSignal(signal);
 
       let data: Video[] | null = (initialData as Video[] | null) ?? null;
@@ -186,7 +223,14 @@ export function useVideoSearch() {
       }
 
       if (signal.aborted) return;
-      const rows = (data ?? []) as Video[];
+      const blockedIds = await getBlockedUserIds();
+      if (signal.aborted) return;
+      const nowMs = Date.now();
+      const rows = ((data ?? []) as Video[]).filter(
+        (v) =>
+          (!v.publish_at || Date.parse(v.publish_at) <= nowMs) &&
+          (!v.uploader_id || !blockedIds.has(v.uploader_id))
+      );
       const uploaderIds = [...new Set(rows.map((v) => v.uploader_id).filter(Boolean))] as string[];
       const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null; tips_enabled?: boolean; is_verified?: boolean }>();
       if (uploaderIds.length > 0) {

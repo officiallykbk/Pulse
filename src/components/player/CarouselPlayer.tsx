@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { getIsMuted } from '@/hooks/useSoundState';
+import { useSoundState } from '@/hooks/useSoundState';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import type { CarouselSlide } from '@/types';
 import type { PlayerSlotState } from './useHlsSlotPlayer';
@@ -33,7 +33,7 @@ export const CarouselPlayer = memo(function CarouselPlayer({
   const trackRef = useRef<HTMLDivElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const [slideIndex, setSlideIndex] = useState(0);
-  const isMuted = getIsMuted();
+  const { isMuted } = useSoundState();
 
   const resolvedAudioUrl = isPlayableAudioUrl(audioUrl) ? resolveMediaUrl(audioUrl) : null;
 

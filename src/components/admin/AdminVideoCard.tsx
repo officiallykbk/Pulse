@@ -74,8 +74,6 @@ export function AdminVideoCard({
   const visibilityBadgeClass =
     video.visibility === 'public'
       ? 'bg-accent/20 text-accent'
-      : video.visibility === 'age_restricted'
-      ? 'bg-warning/20 text-warning'
       : 'bg-white/10 text-white/60';
 
   return (

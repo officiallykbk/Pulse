@@ -1,7 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { Heart, Volume2, VolumeX } from 'lucide-react';
-import { isPhotoCarouselsEnabled, isPlaybackGesturesEnabled } from '@/config/features';
-import { AgeGateModal } from '@/components/AgeGateModal';
+import { isMonetizationEnabled, isPhotoCarouselsEnabled, isPlaybackGesturesEnabled } from '@/config/features';
 import { CommentsSheet } from '@/components/CommentsSheet';
 import { CarouselPlayer } from '@/components/player/CarouselPlayer';
 import { TipCreatorModal } from '@/components/TipCreatorModal';
@@ -13,7 +12,6 @@ import { VideoPlayer, type PlayerSlotState } from '@/components/VideoPlayer';
 import type { FeedSignalType } from '@/services/feedRanker';
 import { sessionService } from '@/services/session';
 import type { UserTier, Video } from '@/types';
-import { AgeGateOverlay } from './video-card/AgeGateOverlay';
 import { VideoActionRail } from './video-card/VideoActionRail';
 import { VideoCaption } from './video-card/VideoCaption';
 import { useVideoCardActions } from './video-card/useVideoCardActions';
@@ -111,6 +109,7 @@ export const VideoCard = memo(function VideoCard({
 
   const activeUserId = currentUserId !== undefined ? currentUserId : (sessionService.getSnapshot().user?.id ?? null);
   const canTipCreator = Boolean(
+    isMonetizationEnabled() &&
     video.uploader_id &&
     video.uploader_id !== activeUserId &&
     video.uploader?.tips_enabled === true
@@ -133,11 +132,6 @@ export const VideoCard = memo(function VideoCard({
     savingVideo,
     captionExpanded,
     setCaptionExpanded,
-    isRestricted,
-    ageVerified,
-    setAgeVerified,
-    ageModalOpen,
-    setAgeModalOpen,
     conversionModalOpen,
     setConversionModalOpen,
     conversionIntent,
@@ -189,7 +183,7 @@ export const VideoCard = memo(function VideoCard({
         <CarouselPlayer
           slides={video.carousel_images}
           audioUrl={video.video_url}
-          isActive={isActive && (!isRestricted || ageVerified)}
+          isActive={isActive}
           slotState={slotState}
           onTap={handleTap}
         />
@@ -200,13 +194,9 @@ export const VideoCard = memo(function VideoCard({
           posterUrl={playableUrls.posterUrl}
           captionsUrl={video.captions_url}
           playbackRate={playbackRate}
-          isActive={isActive && (!isRestricted || ageVerified)}
+          isActive={isActive}
           slotState={slotState}
         />
-      )}
-
-      {isRestricted && !ageVerified && (
-        <AgeGateOverlay onConfirmAge={() => setAgeModalOpen(true)} />
       )}
 
       {!isCarousel && (
@@ -330,13 +320,6 @@ export const VideoCard = memo(function VideoCard({
           onClose={() => setTipOpen(false)}
         />
       )}
-
-      <AgeGateModal
-        open={ageModalOpen}
-        onClose={() => setAgeModalOpen(false)}
-        onVerified={() => setAgeVerified(true)}
-        contentTitle={video.title}
-      />
 
       <TrustConversionModal
         open={conversionModalOpen}

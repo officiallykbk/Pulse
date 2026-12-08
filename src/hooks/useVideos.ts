@@ -68,6 +68,7 @@ export function useVideos() {
         rpcRes = await supabase.rpc('get_following_feed', {
           p_limit: PAGE_SIZE,
           p_cursor_created_at: lastVideo?.created_at ?? null,
+          p_cursor_id: lastVideo?.id ?? null,
         });
       } else {
         const excludeIds = reset ? [] : videosRef.current.map((v) => v.id).slice(-100);
@@ -174,7 +175,7 @@ export function useVideos() {
         .eq('id', videoId)
         .eq('is_active', true)
         .in('status', ['published', 'ready'])
-        .in('visibility', ['public', 'age_restricted'])
+        .eq('visibility', 'public')
         .maybeSingle();
 
       let initialData: Video | null = (queriedData as Video | null) ?? null;
@@ -188,7 +189,7 @@ export function useVideos() {
           .eq('id', videoId)
           .eq('is_active', true)
           .in('status', ['published', 'ready'])
-          .in('visibility', ['public', 'age_restricted'])
+          .eq('visibility', 'public')
           .maybeSingle();
         initialData = (fallback.data as Video | null) ?? null;
       }

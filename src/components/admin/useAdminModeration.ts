@@ -17,6 +17,7 @@ import {
   getVideosForModeration,
   processCreatorPayoutRequest,
   rejectVideo,
+  runAutomatedContentTriage,
   setCreatorVerified,
   unbanUser,
   updateVideoCategoryAndTags,
@@ -62,6 +63,7 @@ export function useAdminModeration() {
   const [reports, setReports] = useState<SafetyReportRecord[]>([]);
   const [loadingReports, setLoadingReports] = useState(false);
   const [processingReportId, setProcessingReportId] = useState<string | null>(null);
+  const [runningTriage, setRunningTriage] = useState(false);
 
   // Creator payout state
   const [payouts, setPayouts] = useState<CreatorPayoutRequest[]>([]);
@@ -278,6 +280,24 @@ export function useAdminModeration() {
     }
   };
 
+  const handleRunAutoTriage = async () => {
+    if (runningTriage || typeof runAutomatedContentTriage !== 'function') return;
+    setRunningTriage(true);
+    try {
+      const result = await runAutomatedContentTriage(50);
+      toast.success(
+        `Scanned ${result.scanned} posts · ${result.flagged} flagged · ${result.auto_approved} verified auto-stamped`
+      );
+      if (result.flagged > 0) {
+        void loadReports();
+      }
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Automated triage failed');
+    } finally {
+      setRunningTriage(false);
+    }
+  };
+
   const handleToggleSelectVideo = (id: string) => {
     setSelectedVideoIds((prev) => {
       const next = new Set(prev);
@@ -298,7 +318,21 @@ export function useAdminModeration() {
   const handleBulkApprove = async () => {
     if (!currentAdminId || selectedVideoIds.size === 0) return;
     try {
-      await bulkApproveVideos([...selectedVideoIds], currentAdminId);
+      const selected = [...selectedVideoIds];
+      const nowMs = Date.now();
+      const scheduledIds = new Set<string>();
+      const privateIds = new Set<string>();
+      for (const vid of pendingVideos) {
+        if (!selectedVideoIds.has(vid.id)) continue;
+        if (vid.visibility === 'private') privateIds.add(vid.id);
+        if (vid.publish_at && Date.parse(vid.publish_at) > nowMs) scheduledIds.add(vid.id);
+      }
+
+      if (scheduledIds.size > 0 || privateIds.size > 0) {
+        await bulkApproveVideos(selected, currentAdminId, { scheduledIds, privateIds });
+      } else {
+        await bulkApproveVideos(selected, currentAdminId);
+      }
       toast.success(`Approved ${selectedVideoIds.size} videos`);
       setSelectedVideoIds(new Set());
       void loadVideos();
@@ -400,9 +434,20 @@ export function useAdminModeration() {
     if (!currentAdminId) return;
     setProcessingVideoId(videoId);
     try {
-      await approveVideo(videoId, currentAdminId);
+      const target = pendingVideos.find((v) => v.id === videoId);
+      const isFuture = Boolean(target?.publish_at && Date.parse(target.publish_at) > Date.now());
+      const isPrivate = target?.visibility === 'private';
+
+      if (isFuture || isPrivate) {
+        await approveVideo(videoId, currentAdminId, {
+          publishAt: target?.publish_at ?? null,
+          visibility: target?.visibility ?? null,
+        });
+      } else {
+        await approveVideo(videoId, currentAdminId);
+      }
       setPendingVideos((prev) => prev.filter((v) => v.id !== videoId));
-      toast.success('Video approved and published to feed');
+      toast.success(isFuture ? 'Scheduled video approved' : 'Video approved and published to feed');
     } catch {
       toast.error('Could not approve video');
     } finally {
@@ -502,8 +547,10 @@ export function useAdminModeration() {
     reports,
     loadingReports,
     processingReportId,
+    runningTriage,
     loadReports,
     handleUpdateReportStatus,
+    handleRunAutoTriage,
     // Videos
     pendingVideos,
     loadingVideos,

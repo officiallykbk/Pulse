@@ -10,6 +10,7 @@ import {
   Users,
   Wallet,
 } from 'lucide-react';
+import { isAutoTriageEnabled, isMonetizationEnabled } from '@/config/features';
 import { AdminBulkCategoryModal } from './admin/AdminBulkCategoryModal';
 import { AdminCommentsTab } from './admin/AdminCommentsTab';
 import { AdminPayoutsTab } from './admin/AdminPayoutsTab';
@@ -36,8 +37,10 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
     reports,
     loadingReports,
     processingReportId,
+    runningTriage,
     loadReports,
     handleUpdateReportStatus,
+    handleRunAutoTriage,
     pendingVideos,
     loadingVideos,
     videoStatusFilter,
@@ -138,7 +141,7 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
         </p>
 
         {/* Tab Navigation */}
-        <div className="mt-6 grid grid-cols-5 gap-0.5 rounded-xl bg-surface-raised p-1">
+        <div className={`mt-6 grid ${isMonetizationEnabled() ? 'grid-cols-5' : 'grid-cols-4'} gap-0.5 rounded-xl bg-surface-raised p-1`}>
           <button
             onClick={() => handleTabChange('reports')}
             className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
@@ -189,20 +192,22 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
             Users
           </button>
 
-          <button
-            onClick={() => handleTabChange('payouts')}
-            className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
-              activeTab === 'payouts' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
-            }`}
-          >
-            <Wallet className="h-3.5 w-3.5 shrink-0" />
-            Payouts
-            {payouts.filter((p) => p.status === 'pending' || p.status === 'processing').length > 0 && (
-              <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-white/20 px-1 text-[9px]">
-                {payouts.filter((p) => p.status === 'pending' || p.status === 'processing').length}
-              </span>
-            )}
-          </button>
+          {isMonetizationEnabled() && (
+            <button
+              onClick={() => handleTabChange('payouts')}
+              className={`flex items-center justify-center gap-1 rounded-lg px-1 py-2.5 text-[10px] font-semibold transition-all sm:text-[11px] ${
+                activeTab === 'payouts' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              <Wallet className="h-3.5 w-3.5 shrink-0" />
+              Payouts
+              {payouts.filter((p) => p.status === 'pending' || p.status === 'processing').length > 0 && (
+                <span className="flex h-4 min-w-4 items-center justify-center rounded-full bg-white/20 px-1 text-[9px]">
+                  {payouts.filter((p) => p.status === 'pending' || p.status === 'processing').length}
+                </span>
+              )}
+            </button>
+          )}
         </div>
 
         {activeTab === 'reports' && (
@@ -210,6 +215,8 @@ export function AdminDashboard({ onBack }: AdminDashboardProps) {
             reports={reports}
             loading={loadingReports}
             processingId={processingReportId}
+            runningTriage={runningTriage}
+            onRunAutoTriage={isAutoTriageEnabled() ? () => void handleRunAutoTriage() : undefined}
             onRefresh={() => void loadReports()}
             onResolve={(report) => void handleUpdateReportStatus(report, 'reviewed')}
             onDismiss={(report) => void handleUpdateReportStatus(report, 'dismissed')}

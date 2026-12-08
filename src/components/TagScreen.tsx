@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ArrowLeft, Film, Hash, Loader2 } from 'lucide-react';
 import { resolveMediaUrl } from '@/lib/mediaUrl';
 import { publicSupabase } from '@/services/supabase';
+import { getBlockedUserIds } from '@/services/userBlocksService';
 import type { Video } from '@/types';
 
 interface TagScreenProps {
@@ -23,20 +24,34 @@ export function TagScreen({ tag, onBack, onPlayVideo }: TagScreenProps) {
 
     async function loadTagVideos() {
       try {
-        const { data } = await publicSupabase
+        const nowIso = new Date().toISOString();
+        const baseQuery = publicSupabase
           .from('videos')
           .select(
-            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, tags, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
+            'id, title, description, video_url, thumbnail_url, duration_seconds, uploader_id, is_active, status, visibility, comments_enabled, pinned_comment_id, hls_master_url, share_mp4_url, captions_url, media_type, carousel_images, publish_at, tags, audio_track_id, audio_title, view_count, like_count, comment_count, share_count, created_at'
           )
           .contains('tags', [normalizedTag])
           .eq('is_active', true)
           .in('status', ['published', 'ready'])
-          .in('visibility', ['public', 'age_restricted'])
-          .order('created_at', { ascending: false })
-          .limit(36);
+          .eq('visibility', 'public');
+
+        const scheduledFiltered =
+          typeof (baseQuery as { or?: (f: string) => typeof baseQuery }).or === 'function'
+            ? (baseQuery as { or: (f: string) => typeof baseQuery }).or(`publish_at.is.null,publish_at.lte.${nowIso}`)
+            : baseQuery;
+
+        const [{ data }, blockedIds] = await Promise.all([
+          scheduledFiltered.order('created_at', { ascending: false }).limit(36),
+          getBlockedUserIds(),
+        ]);
 
         if (!active) return;
-        const rows = (data ?? []) as Video[];
+        const nowMs = Date.now();
+        const rows = ((data ?? []) as Video[]).filter(
+          (v) =>
+            (!v.publish_at || Date.parse(v.publish_at) <= nowMs) &&
+            (!v.uploader_id || !blockedIds.has(v.uploader_id))
+        );
         const uploaderIds = [...new Set(rows.map((v) => v.uploader_id).filter(Boolean))] as string[];
         const profileMap = new Map<string, { id: string; display_name: string | null; avatar_url: string | null; tips_enabled?: boolean; is_verified?: boolean }>();
 

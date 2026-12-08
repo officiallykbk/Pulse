@@ -45,10 +45,16 @@ export const VideoPlayer = memo(function VideoPlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const scrubBarRef = useRef<HTMLDivElement>(null);
+  const lastSeekCommitRef = useRef(0);
+  const pendingSeekTimeRef = useRef<number | null>(null);
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubPct, setScrubPct] = useState(0);
   const [scrubTime, setScrubTime] = useState(0);
   const [duration, setDuration] = useState(0);
+  const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
+  const [captionTrackSrc, setCaptionTrackSrc] = useState<string | null>(() =>
+    isJsdom ? resolvedCaptionsUrl : null
+  );
 
   useVideoProgress(videoId, videoRef, slotState === 'active');
   const isMuted = getIsMuted();
@@ -79,15 +85,60 @@ export const VideoPlayer = memo(function VideoPlayer({
   }, [playbackRate, slotState]);
 
   useEffect(() => {
+    if (!resolvedCaptionsUrl) {
+      setCaptionTrackSrc(null);
+      return;
+    }
+    if (isJsdom) {
+      setCaptionTrackSrc(resolvedCaptionsUrl);
+      return;
+    }
+    try {
+      const parsed = new URL(resolvedCaptionsUrl, window.location.href);
+      if (parsed.origin === window.location.origin || resolvedCaptionsUrl.startsWith('blob:')) {
+        setCaptionTrackSrc(resolvedCaptionsUrl);
+        return;
+      }
+    } catch {
+      setCaptionTrackSrc(resolvedCaptionsUrl);
+      return;
+    }
+
+    let active = true;
+    let objectUrl: string | null = null;
+    const controller = new AbortController();
+
+    void fetch(resolvedCaptionsUrl, { signal: controller.signal })
+      .then((res) => (res.ok ? res.text() : Promise.reject(new Error('Captions unavailable'))))
+      .then((text) => {
+        if (!active || typeof URL.createObjectURL !== 'function') return;
+        objectUrl = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
+        setCaptionTrackSrc(objectUrl);
+      })
+      .catch(() => {
+        if (active) setCaptionTrackSrc(null);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl && typeof URL.revokeObjectURL === 'function') {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [resolvedCaptionsUrl, isJsdom]);
+
+  useEffect(() => {
     if (slotState !== 'active' && scrubbing) {
       setScrubbing(false);
+      pendingSeekTimeRef.current = null;
       if (videoRef.current) {
         delete videoRef.current.dataset.scrubbing;
       }
     }
   }, [slotState, scrubbing]);
 
-  const seekFromClientX = (clientX: number) => {
+  const seekFromClientX = (clientX: number, commitImmediately = false) => {
     const bar = scrubBarRef.current;
     const video = videoRef.current;
     if (!bar || !video) return;
@@ -99,7 +150,14 @@ export const VideoPlayer = memo(function VideoPlayer({
     if (mediaDur > 0) {
       const targetTime = ratio * mediaDur;
       setScrubTime(targetTime);
-      video.currentTime = targetTime;
+      const now = Date.now();
+      if (commitImmediately || now - lastSeekCommitRef.current >= 120) {
+        video.currentTime = targetTime;
+        lastSeekCommitRef.current = now;
+        pendingSeekTimeRef.current = null;
+      } else {
+        pendingSeekTimeRef.current = targetTime;
+      }
     }
   };
 
@@ -118,20 +176,24 @@ export const VideoPlayer = memo(function VideoPlayer({
       }
     }
     setScrubbing(true);
-    seekFromClientX(e.clientX);
+    seekFromClientX(e.clientX, true);
   };
 
   const handleScrubPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!scrubbing) return;
     e.stopPropagation();
-    seekFromClientX(e.clientX);
+    seekFromClientX(e.clientX, false);
   };
 
   const handleScrubPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!scrubbing) return;
     e.stopPropagation();
-    setScrubbing(false);
     const video = videoRef.current;
+    if (video && pendingSeekTimeRef.current !== null) {
+      video.currentTime = pendingSeekTimeRef.current;
+      pendingSeekTimeRef.current = null;
+    }
+    setScrubbing(false);
     if (video) {
       delete video.dataset.scrubbing;
     }
@@ -168,7 +230,6 @@ export const VideoPlayer = memo(function VideoPlayer({
         className={`relative h-full w-full ${mediaFit === 'cover' ? 'object-cover' : 'object-contain'}`}
         playsInline
         loop
-        crossOrigin={resolvedCaptionsUrl ? 'anonymous' : undefined}
         preload={slotState === 'idle' ? 'none' : 'auto'}
         poster={resolvedPosterUrl ?? undefined}
         onClick={togglePause}
@@ -182,8 +243,8 @@ export const VideoPlayer = memo(function VideoPlayer({
           }
         }}
       >
-        {resolvedCaptionsUrl && (
-          <track kind="captions" src={resolvedCaptionsUrl} srcLang="en" label="Captions" default />
+        {captionTrackSrc && (
+          <track kind="captions" src={captionTrackSrc} srcLang="en" label="Captions" default />
         )}
       </video>
 

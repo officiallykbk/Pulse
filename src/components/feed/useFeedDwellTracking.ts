@@ -210,14 +210,16 @@ export function useFeedDwellTracking({
         return;
       }
 
+      const rate = Math.max(0.25, videoEl.playbackRate || 1);
+      const maxDelta = 2.5 * rate;
       const delta = cur - dwell.lastMediaTime;
-      if (delta > 0 && delta <= 2.5) {
-        dwell.playedSeconds += delta;
+      if (delta > 0 && delta <= maxDelta) {
+        dwell.playedSeconds += delta / rate;
       } else if (dwell.lastMediaTime > 1 && cur < 1 && dur > 0) {
         // Handle <video loop> wrap-around at end of short clip
         const tail = Math.max(0, dur - dwell.lastMediaTime);
-        if (tail <= 2.5) {
-          dwell.playedSeconds += tail + cur;
+        if (tail <= maxDelta) {
+          dwell.playedSeconds += (tail + cur) / rate;
           dwell.didComplete = true;
         }
       }

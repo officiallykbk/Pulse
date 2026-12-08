@@ -87,9 +87,15 @@ export function useVideoUploadForm(
 
   useEffect(() => {
     let active = true;
-    void listUploadDrafts().then((items) => {
+    const resolveAndLoadDrafts = async () => {
+      const uid =
+        sessionService.getSnapshot().user?.id ??
+        (await supabase.auth?.getUser?.().catch(() => ({ data: { user: null } })))?.data?.user?.id ??
+        null;
+      const items = await listUploadDrafts(uid);
       if (active) setDrafts(items);
-    });
+    };
+    void resolveAndLoadDrafts();
     return () => {
       active = false;
     };
@@ -299,25 +305,38 @@ export function useVideoUploadForm(
     });
   };
 
+  const getDraftOwnerId = useCallback(async () => {
+    return (
+      sessionService.getSnapshot().user?.id ??
+      (await supabase.auth?.getUser?.().catch(() => ({ data: { user: null } })))?.data?.user?.id ??
+      null
+    );
+  }, []);
+
   const handleSaveDraft = useCallback(async () => {
     if (!title.trim() && !description.trim()) return;
-    const saved = await saveUploadDraft({
-      id: activeDraftId ?? undefined,
-      title: title.trim(),
-      description,
-      visibility,
-      commentsEnabled,
-      mode,
-      videoUrl,
-      thumbnailUrl,
-      duration,
-      coverTimestamp,
-      scheduledAt: scheduleEnabled ? scheduledAt : '',
-    });
+    const ownerId = await getDraftOwnerId();
+    const saved = await saveUploadDraft(
+      {
+        id: activeDraftId ?? undefined,
+        title: title.trim(),
+        description,
+        visibility,
+        commentsEnabled,
+        mode,
+        videoUrl,
+        thumbnailUrl,
+        duration,
+        coverTimestamp,
+        scheduledAt: scheduleEnabled ? scheduledAt : '',
+      },
+      ownerId
+    );
     setActiveDraftId(saved.id);
-    setDrafts(await listUploadDrafts());
+    setDrafts(await listUploadDrafts(ownerId));
     toast.success('Draft saved on this device');
   }, [
+    getDraftOwnerId,
     activeDraftId,
     title,
     description,
@@ -351,16 +370,21 @@ export function useVideoUploadForm(
       setScheduledAt('');
     }
     setDraftsOpen(false);
-    toast('Draft restored');
+    if (draft.mode === 'carousel' || (draft.mode === 'file' && !draft.videoUrl.trim())) {
+      toast('Draft restored — please re-select your media before publishing.');
+    } else {
+      toast('Draft restored');
+    }
   }, []);
 
   const handleDeleteDraft = useCallback(async (draftId: string) => {
-    await deleteUploadDraft(draftId);
+    const ownerId = await getDraftOwnerId();
+    await deleteUploadDraft(draftId, ownerId);
     if (activeDraftId === draftId) setActiveDraftId(null);
-    const updated = await listUploadDrafts();
+    const updated = await listUploadDrafts(ownerId);
     setDrafts(updated);
     if (updated.length === 0) setDraftsOpen(false);
-  }, [activeDraftId]);
+  }, [activeDraftId, getDraftOwnerId]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -500,9 +524,9 @@ export function useVideoUploadForm(
       }
 
       if (activeDraftId) {
-        await deleteUploadDraft(activeDraftId).catch(() => {});
+        await deleteUploadDraft(activeDraftId, user.id).catch(() => {});
         setActiveDraftId(null);
-        setDrafts(await listUploadDrafts().catch(() => []));
+        setDrafts(await listUploadDrafts(user.id).catch(() => []));
       }
 
       setSuccess(true);
